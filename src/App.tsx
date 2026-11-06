@@ -1,0 +1,646 @@
+import React, { useState, useEffect } from 'react';
+import {
+  AppState,
+  loadInitialState,
+  saveStateToLocal,
+  syncStateToFirebase,
+  MarkupConfig,
+} from './services/storage';
+import {
+  Product,
+  Ingredient,
+  SystemUser,
+  AuditLog,
+  SubRecipe,
+} from './data/initialData';
+import { exportToExcel, exportToPDF } from './services/exportService';
+import { Sidebar } from './components/Sidebar';
+import { PricingView } from './components/PricingView';
+import { MarkupView } from './components/MarkupView';
+import { RecipesView } from './components/RecipesView';
+import { SubRecipesView } from './components/SubRecipesView';
+import { IngredientsView } from './components/IngredientsView';
+import { UsersAndAuditView } from './components/UsersAndAuditView';
+import { ImportModal } from './components/ImportModal';
+import { TwoFactorModal } from './components/TwoFactorModal';
+import { CheckCircle, AlertCircle } from 'lucide-react';
+
+export default function App() {
+  const [appState, setAppState] = useState<AppState>(loadInitialState);
+  // Default tab starts directly on 'pricing' as requested
+  const [currentTab, setCurrentTab] = useState<string>('pricing');
+  const [isDarkMode, setIsDarkMode] = useState<boolean>(false);
+  const [isImportModalOpen, setIsImportModalOpen] = useState<boolean>(false);
+  const [notification, setNotification] = useState<{
+    msg: string;
+    type: 'success' | 'error' | 'info';
+  } | null>(null);
+
+  // 2FA Security Interception
+  const [pending2FA, setPending2FA] = useState<{
+    actionTitle: string;
+    execute: () => void;
+  } | null>(null);
+
+  // Theme & Network Listeners
+  useEffect(() => {
+    if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+      setIsDarkMode(true);
+      document.documentElement.classList.add('dark');
+    }
+
+    const handleOnline = () => setAppState((s) => ({ ...s, isOnline: true }));
+    const handleOffline = () => setAppState((s) => ({ ...s, isOnline: false }));
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
+
+  const handleToggleTheme = (dark: boolean) => {
+    setIsDarkMode(dark);
+    if (dark) {
+      document.documentElement.classList.add('dark');
+    } else {
+      document.documentElement.classList.remove('dark');
+    }
+  };
+
+  const showToast = (msg: string, type: 'success' | 'error' | 'info' = 'success') => {
+    setNotification({ msg, type });
+    setTimeout(() => setNotification(null), 4000);
+  };
+
+  const with2FA = (title: string, action: () => void) => {
+    if (appState.currentUser?.twoFactorEnabled) {
+      setPending2FA({ actionTitle: title, execute: action });
+    } else {
+      action();
+    }
+  };
+
+  const updateStateAndPersist = (updater: (prev: AppState) => AppState) => {
+    setAppState((prev) => {
+      const next = updater(prev);
+      saveStateToLocal(next);
+      return next;
+    });
+  };
+
+  const addAuditEntry = (
+    action: AuditLog['action'],
+    entityType: AuditLog['entityType'],
+    entityName: string,
+    details: string
+  ) => {
+    const newLog: AuditLog = {
+      id: `log_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      timestamp: new Date().toISOString(),
+      userEmail: appState.currentUser?.email || 'admin@admin.com',
+      action,
+      entityType,
+      entityName,
+      details,
+    };
+    updateStateAndPersist((s) => ({
+      ...s,
+      auditLogs: [newLog, ...s.auditLogs],
+    }));
+  };
+
+  // Sync to Firebase Cloud
+  const handleSync = async () => {
+    setAppState((s) => ({ ...s, isSyncing: true }));
+    const success = await syncStateToFirebase(appState);
+    setAppState((s) => ({ ...s, isSyncing: false }));
+    if (success) {
+      showToast('Dados sincronizados com o Firebase Firestore com sucesso!');
+    } else {
+      showToast('Sincronização persistida localmente (modo offline).', 'info');
+    }
+  };
+
+  // Store Switcher & Replication
+  const handleSelectStore = (storeId: string) => {
+    updateStateAndPersist((s) => {
+      // First save current store's active items
+      const updatedStores = {
+        ...s.stores,
+        [s.currentStoreId]: {
+          id: s.currentStoreId,
+          name: s.stores[s.currentStoreId]?.name || s.currentStoreId,
+          ingredients: s.ingredients,
+          products: s.products,
+          subRecipes: s.subRecipes,
+          markupConfig: s.markupConfig,
+        },
+      };
+
+      const target = updatedStores[storeId] || updatedStores[Object.keys(updatedStores)[0]];
+      return {
+        ...s,
+        currentStoreId: target.id,
+        stores: updatedStores,
+        ingredients: target.ingredients,
+        products: target.products,
+        subRecipes: target.subRecipes,
+        markupConfig: target.markupConfig,
+      };
+    });
+    showToast(`Loja ativa alterada para "${appState.stores[storeId]?.name || storeId}".`);
+  };
+
+  const handleAddStore = (storeName: string) => {
+    const newStoreId = `store_${Date.now()}`;
+    updateStateAndPersist((s) => {
+      // Replicate everything from active store
+      const replicatedStore = {
+        id: newStoreId,
+        name: storeName,
+        ingredients: JSON.parse(JSON.stringify(s.ingredients)),
+        products: JSON.parse(JSON.stringify(s.products)),
+        subRecipes: JSON.parse(JSON.stringify(s.subRecipes)),
+        markupConfig: JSON.parse(JSON.stringify(s.markupConfig)),
+      };
+
+      const updatedStores = {
+        ...s.stores,
+        [s.currentStoreId]: {
+          id: s.currentStoreId,
+          name: s.stores[s.currentStoreId]?.name || s.currentStoreId,
+          ingredients: s.ingredients,
+          products: s.products,
+          subRecipes: s.subRecipes,
+          markupConfig: s.markupConfig,
+        },
+        [newStoreId]: replicatedStore,
+      };
+
+      return {
+        ...s,
+        currentStoreId: newStoreId,
+        stores: updatedStores,
+        ingredients: replicatedStore.ingredients,
+        products: replicatedStore.products,
+        subRecipes: replicatedStore.subRecipes,
+        markupConfig: replicatedStore.markupConfig,
+      };
+    });
+    addAuditEntry('LOJA_CRIADA' as any, 'Loja' as any, storeName, 'Nova loja criada com replicação completa de dados');
+    showToast(`Loja "${storeName}" criada e replicada com sucesso!`);
+  };
+
+  // Switch User handler
+  const handleSwitchUser = () => {
+    const currentIndex = appState.users.findIndex((u) => u.id === appState.currentUser?.id);
+    const nextUser = appState.users[(currentIndex + 1) % appState.users.length];
+    
+    // If the next user is restricted to a specific store, switch store immediately
+    if (nextUser.storeAccess && nextUser.storeAccess !== 'all' && nextUser.storeAccess !== appState.currentStoreId) {
+      handleSelectStore(nextUser.storeAccess);
+    }
+
+    updateStateAndPersist((s) => ({ ...s, currentUser: nextUser }));
+    showToast(`Usuário ativo alterado para: ${nextUser.name} (${nextUser.role === 'operador' ? 'Visualizador' : 'Administrador'})`);
+  };
+
+  // Pricing updates
+  const handleUpdateProductPrice = (
+    productId: string,
+    storePrice: number,
+    ifoodPrice: number,
+    targetMarkup?: number
+  ) => {
+    const target = appState.products.find((p) => p.id === productId);
+    with2FA(`Alterar preço do item "${target?.name || productId}"`, () => {
+      updateStateAndPersist((s) => ({
+        ...s,
+        products: s.products.map((p) =>
+          p.id === productId
+            ? { ...p, storePrice, ifoodPrice, ...(targetMarkup ? { targetMarkup } : {}) }
+            : p
+        ),
+      }));
+      addAuditEntry(
+        'PRECO_ALTERADO',
+        'Produto',
+        target?.name || productId,
+        `Loja: R$ ${storePrice.toFixed(2)} | iFood: R$ ${ifoodPrice.toFixed(2)}`
+      );
+      showToast(`Preço de "${target?.name}" atualizado.`);
+    });
+  };
+
+  // Markup Config updates
+  const handleUpdateMarkupConfig = (newConfig: MarkupConfig) => {
+    with2FA('Alterar parâmetros de Markup', () => {
+      updateStateAndPersist((s) => ({ ...s, markupConfig: newConfig }));
+      addAuditEntry(
+        'TAXA_ALTERADA',
+        'Taxa',
+        'Markup Geral',
+        `Delivery: ${newConfig.delivery.markup.toFixed(2)} | Loja: ${newConfig.store.markup.toFixed(2)}`
+      );
+      showToast('Novos parâmetros de Markup salvos com sucesso.');
+    });
+  };
+
+  // Recipe management
+  const handleUpdateProduct = (updatedProduct: Product) => {
+    with2FA(`Atualizar ficha técnica de "${updatedProduct.name}"`, () => {
+      updateStateAndPersist((s) => ({
+        ...s,
+        products: s.products.map((p) => (p.id === updatedProduct.id ? updatedProduct : p)),
+      }));
+      addAuditEntry('FICHA_EDITADA', 'Produto', updatedProduct.name, 'Composição de ingredientes alterada');
+      showToast('Ficha técnica atualizada.');
+    });
+  };
+
+  const handleAddProduct = (newProd: Product) => {
+    updateStateAndPersist((s) => ({
+      ...s,
+      products: [newProd, ...s.products],
+    }));
+    addAuditEntry('FICHA_CRIADA', 'Produto', newProd.name, 'Nova ficha técnica criada');
+    showToast(`Produto "${newProd.name}" cadastrado com sucesso.`);
+  };
+
+  const handleDeleteProduct = (productId: string) => {
+    const target = appState.products.find((p) => p.id === productId);
+    with2FA(`Excluir o produto "${target?.name || productId}"`, () => {
+      updateStateAndPersist((s) => ({
+        ...s,
+        products: s.products.filter((p) => p.id !== productId),
+      }));
+      addAuditEntry('FICHA_EDITADA', 'Produto', target?.name || productId, 'Produto excluído do cardápio');
+      showToast('Produto excluído.');
+    });
+  };
+
+  // Sub-recipes (Cálculo de Receitas) management
+  const handleUpdateSubRecipe = (updated: SubRecipe) => {
+    with2FA(`Atualizar receita/recheio "${updated.name}"`, () => {
+      updateStateAndPersist((s) => ({
+        ...s,
+        subRecipes: s.subRecipes.map((sr) => (sr.id === updated.id ? updated : sr)),
+      }));
+      addAuditEntry(
+        'FICHA_EDITADA',
+        'Receita Base',
+        updated.name,
+        `Custo ajustado para R$ ${updated.costPerUnit.toFixed(4)}/${updated.unit}`
+      );
+      showToast(`Receita "${updated.name}" atualizada.`);
+    });
+  };
+
+  const handleAddSubRecipe = (newSub: SubRecipe) => {
+    updateStateAndPersist((s) => ({
+      ...s,
+      subRecipes: [newSub, ...s.subRecipes],
+    }));
+    addAuditEntry('FICHA_CRIADA', 'Receita Base', newSub.name, 'Nova sub-receita cadastrada');
+    showToast(`Receita "${newSub.name}" cadastrada.`);
+  };
+
+  const handleDeleteSubRecipe = (id: string) => {
+    const target = appState.subRecipes.find((s) => s.id === id);
+    with2FA(`Excluir a receita/base "${target?.name || id}"`, () => {
+      updateStateAndPersist((s) => ({
+        ...s,
+        subRecipes: s.subRecipes.filter((sr) => sr.id !== id),
+      }));
+      addAuditEntry('FICHA_EDITADA', 'Receita Base', target?.name || id, 'Receita removida');
+      showToast('Receita removida.');
+    });
+  };
+
+  // Ingredients management
+  const handleUpdateIngredient = (id: string, updates: Partial<Ingredient>) => {
+    const target = appState.ingredients.find((i) => i.id === id);
+    updateStateAndPersist((s) => ({
+      ...s,
+      ingredients: s.ingredients.map((i) => (i.id === id ? { ...i, ...updates } : i)),
+    }));
+    addAuditEntry(
+      'CUSTO_ALTERADO',
+      'Ingrediente',
+      target?.name || id,
+      `De R$ ${target?.cost.toFixed(4)} para R$ ${(updates.cost ?? target?.cost ?? 0).toFixed(4)}`
+    );
+    showToast(`Insumo "${target?.name}" atualizado.`);
+  };
+
+  const handleAddIngredient = (newIng: Omit<Ingredient, 'id'>) => {
+    const created: Ingredient = {
+      ...newIng,
+      id: `ing_user_${Date.now()}`,
+    };
+    updateStateAndPersist((s) => ({
+      ...s,
+      ingredients: [...s.ingredients, created],
+    }));
+    addAuditEntry('CUSTO_ALTERADO', 'Ingrediente', created.name, 'Novo insumo cadastrado');
+    showToast(`Insumo "${created.name}" cadastrado.`);
+  };
+
+  const handleDeleteIngredient = (id: string) => {
+    const target = appState.ingredients.find((i) => i.id === id);
+    updateStateAndPersist((s) => ({
+      ...s,
+      ingredients: s.ingredients.filter((i) => i.id !== id),
+    }));
+    addAuditEntry('CUSTO_ALTERADO', 'Ingrediente', target?.name || id, 'Insumo removido');
+    showToast('Insumo removido.');
+  };
+
+  const handleBatchUpdateCost = (category: string, percentage: number) => {
+    with2FA(`Reajuste de custos em lote de ${percentage}%`, () => {
+      const multiplier = 1 + percentage / 100;
+      updateStateAndPersist((s) => ({
+        ...s,
+        ingredients: s.ingredients.map((ing) => {
+          if (category === 'all' || ing.category === category) {
+            return {
+              ...ing,
+              cost: Number((ing.cost * multiplier).toFixed(4)),
+              costPerKg: ing.costPerKg ? Number((ing.costPerKg * multiplier).toFixed(2)) : Number((ing.cost * (ing.unit === 'g' || ing.unit === 'ml' ? 1000 : 1) * multiplier).toFixed(2)),
+              packageCost: ing.packageCost ? Number((ing.packageCost * multiplier).toFixed(2)) : undefined,
+            };
+          }
+          return ing;
+        }),
+      }));
+      addAuditEntry(
+        'REAJUSTE_LOTE',
+        'Ingrediente',
+        category === 'all' ? 'Todos os Insumos' : category,
+        `Reajuste de ${percentage > 0 ? '+' : ''}${percentage}% aplicado`
+      );
+      showToast(`Reajuste de ${percentage}% aplicado aos custos com sucesso.`);
+    });
+  };
+
+  // User management
+  const handleAddUser = (user: Omit<SystemUser, 'id' | 'createdAt'>) => {
+    const created: SystemUser = {
+      ...user,
+      id: `usr_${Date.now()}`,
+      createdAt: new Date().toISOString(),
+    };
+    updateStateAndPersist((s) => ({
+      ...s,
+      users: [...s.users, created],
+    }));
+    showToast(`Usuário "${created.name}" cadastrado.`);
+  };
+
+  const handleUpdateUser = (id: string, updates: Partial<SystemUser>) => {
+    updateStateAndPersist((s) => ({
+      ...s,
+      users: s.users.map((u) => (u.id === id ? { ...u, ...updates } : u)),
+      currentUser: s.currentUser?.id === id ? { ...s.currentUser, ...updates } : s.currentUser,
+    }));
+    showToast('Usuário atualizado.');
+  };
+
+  const handleDeleteUser = (id: string) => {
+    updateStateAndPersist((s) => ({
+      ...s,
+      users: s.users.filter((u) => u.id !== id),
+    }));
+    showToast('Usuário excluído.');
+  };
+
+  const handleToggleTwoFactor = (enabled: boolean) => {
+    if (!appState.currentUser) return;
+    handleUpdateUser(appState.currentUser.id, { twoFactorEnabled: enabled });
+    showToast(`Autenticação de dois fatores ${enabled ? 'ativada' : 'desativada'}.`);
+  };
+
+  // Spreadsheet import
+  const handleImportSpreadsheet = (newProds: Product[], newIngs: Ingredient[]) => {
+    updateStateAndPersist((s) => {
+      const mergedIngs = [...s.ingredients];
+      newIngs.forEach((n) => {
+        const idx = mergedIngs.findIndex(
+          (m) => m.name.toLowerCase() === n.name.toLowerCase() || m.id === n.id
+        );
+        if (idx >= 0) mergedIngs[idx] = { ...mergedIngs[idx], ...n };
+        else mergedIngs.push(n);
+      });
+
+      const mergedProds = [...s.products];
+      newProds.forEach((n) => {
+        const idx = mergedProds.findIndex(
+          (m) => m.name.toLowerCase() === n.name.toLowerCase() || m.id === n.id
+        );
+        if (idx >= 0) mergedProds[idx] = { ...mergedProds[idx], ...n };
+        else mergedProds.push(n);
+      });
+
+      return {
+        ...s,
+        ingredients: mergedIngs,
+        products: mergedProds,
+      };
+    });
+    showToast('Planilha importada e sincronizada com sucesso!');
+  };
+
+  // Exports
+  const handleExportExcel = () => {
+    exportToExcel(appState.products, appState.ingredients, appState.markupConfig);
+    showToast('Planilha Excel (.xlsx) exportada com sucesso.');
+  };
+
+  const handleExportPdf = () => {
+    exportToPDF(appState.products, appState.ingredients, appState.markupConfig);
+    showToast('Relatório PDF exportado com sucesso.');
+  };
+
+  const canEdit =
+    appState.currentUser?.role === 'admin' || appState.currentUser?.role === 'gerente';
+
+  return (
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col font-sans transition-colors duration-200">
+      {/* Toast Notification */}
+      {notification && (
+        <div className="fixed bottom-5 right-5 z-50 flex items-center gap-2 px-4 py-3 rounded-xl shadow-xl text-xs font-semibold animate-in slide-in-from-bottom-5 duration-200 bg-slate-900 text-slate-100 dark:bg-slate-100 dark:text-slate-900 border border-slate-700 dark:border-slate-300">
+          {notification.type === 'success' && <CheckCircle className="w-4 h-4 text-emerald-500" />}
+          {notification.type === 'error' && <AlertCircle className="w-4 h-4 text-rose-500" />}
+          {notification.type === 'info' && <AlertCircle className="w-4 h-4 text-amber-500" />}
+          <span>{notification.msg}</span>
+        </div>
+      )}
+
+      {/* Sidebar Lateral Navigation Menu */}
+      <Sidebar
+        currentTab={currentTab}
+        setCurrentTab={setCurrentTab}
+        stores={Object.values(appState.stores).map((s) => ({ id: s.id, name: s.name }))}
+        currentStoreId={appState.currentStoreId}
+        onSelectStore={handleSelectStore}
+        onAddStore={handleAddStore}
+        isDarkMode={isDarkMode}
+        setIsDarkMode={handleToggleTheme}
+        isOnline={appState.isOnline}
+        isSyncing={appState.isSyncing}
+        onSync={handleSync}
+        onOpenImport={() => setIsImportModalOpen(true)}
+        onExportExcel={handleExportExcel}
+        onExportPdf={handleExportPdf}
+        currentUser={appState.currentUser}
+        onSwitchUser={handleSwitchUser}
+      />
+
+      {/* Main Container shifted for lateral sidebar on desktop */}
+      <div className="flex-1 lg:pl-64 flex flex-col min-w-0 transition-all duration-200">
+        <main className="flex-1 w-full px-4 sm:px-6 lg:px-8 py-5">
+          {/* Active Store Indicator Bar */}
+          <div className="mb-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2 flex items-center justify-between shadow-2xs">
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">
+                Unidade em Edição:
+              </span>
+              <span className="text-xs font-black px-2.5 py-0.5 rounded-lg bg-amber-500/15 text-amber-800 dark:text-amber-400">
+                📍 {appState.stores[appState.currentStoreId]?.name || appState.currentStoreId}
+              </span>
+            </div>
+            <div className="text-[11px] text-slate-400">
+              {canEdit ? (
+                <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
+                  ● Perfil: Edição Completa
+                </span>
+              ) : (
+                <span className="text-amber-600 dark:text-amber-400 font-semibold">
+                  ● Perfil: Somente Visualização
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* 1. Precificação com 2 Abas: Loja Física e Delivery */}
+          {currentTab === 'pricing' && (
+            <PricingView
+              products={appState.products}
+              ingredients={appState.ingredients}
+              subRecipes={appState.subRecipes}
+              markupConfig={appState.markupConfig}
+              onUpdateProductPrice={handleUpdateProductPrice}
+              onUpdateProduct={handleUpdateProduct}
+              onAddProduct={handleAddProduct}
+              onDeleteProduct={handleDeleteProduct}
+              canEdit={canEdit}
+            />
+          )}
+
+          {/* 2. Aba de Markup com 4 Cards: Delivery Padrão, Loja Física Padrão, Promo 1, Promo 2 */}
+          {currentTab === 'markup' && (
+            <MarkupView
+              markupConfig={appState.markupConfig}
+              onUpdateMarkupConfig={handleUpdateMarkupConfig}
+              onApplyMarkupToPricing={(channel, markup) => {
+                updateStateAndPersist((s) => ({
+                  ...s,
+                  markupConfig: {
+                    ...s.markupConfig,
+                    [channel]: {
+                      ...s.markupConfig[channel],
+                      markup,
+                    },
+                  },
+                }));
+                showToast(
+                  `Markup ${markup.toFixed(2)} aplicado com sucesso ao canal ${
+                    channel === 'delivery' ? 'Delivery' : 'Loja Física'
+                  }!`
+                );
+                setCurrentTab('pricing');
+              }}
+              canEdit={canEdit}
+            />
+          )}
+
+          {/* 3. Fichas Técnicas com 3 Abas: Loja Padrão, Delivery e Express */}
+          {currentTab === 'recipes' && (
+            <RecipesView
+              products={appState.products}
+              ingredients={appState.ingredients}
+              subRecipes={appState.subRecipes}
+              markupConfig={appState.markupConfig}
+              onUpdateProduct={handleUpdateProduct}
+              onAddProduct={handleAddProduct}
+              onDeleteProduct={handleDeleteProduct}
+              canEdit={canEdit}
+            />
+          )}
+
+          {/* 4. Cálculo de Receitas (Sub-receitas, massas, recheios próprios com vinculação) */}
+          {currentTab === 'subrecipes' && (
+            <SubRecipesView
+              subRecipes={appState.subRecipes}
+              ingredients={appState.ingredients}
+              products={appState.products}
+              onUpdateSubRecipe={handleUpdateSubRecipe}
+              onAddSubRecipe={handleAddSubRecipe}
+              onDeleteSubRecipe={handleDeleteSubRecipe}
+              onUpdateProduct={handleUpdateProduct}
+              canEdit={canEdit}
+            />
+          )}
+
+          {/* 5. Base de Custos dos Insumos (Preço por Kg / Unidade) */}
+          {currentTab === 'ingredients' && (
+            <IngredientsView
+              ingredients={appState.ingredients}
+              onUpdateIngredient={handleUpdateIngredient}
+              onAddIngredient={handleAddIngredient}
+              onDeleteIngredient={handleDeleteIngredient}
+              canEdit={canEdit}
+            />
+          )}
+
+          {/* 6. Usuários & Auditoria */}
+          {currentTab === 'users' && appState.currentUser && (
+            <UsersAndAuditView
+              currentUser={appState.currentUser}
+              users={appState.users}
+              auditLogs={appState.auditLogs}
+              stores={Object.values(appState.stores).map((s) => ({ id: s.id, name: s.name }))}
+              onAddUser={handleAddUser}
+              onUpdateUser={handleUpdateUser}
+              onDeleteUser={handleDeleteUser}
+              onToggleTwoFactor={handleToggleTwoFactor}
+            />
+          )}
+        </main>
+      </div>
+
+      {/* Spreadsheet Import Modal */}
+      <ImportModal
+        isOpen={isImportModalOpen}
+        onClose={() => setIsImportModalOpen(false)}
+        onImportData={handleImportSpreadsheet}
+      />
+
+      {/* 2FA Security Interception Modal */}
+      {pending2FA && (
+        <TwoFactorModal
+          isOpen={true}
+          actionTitle={pending2FA.actionTitle}
+          onConfirm={() => {
+            const exec = pending2FA.execute;
+            setPending2FA(null);
+            exec();
+          }}
+          onCancel={() => setPending2FA(null)}
+        />
+      )}
+    </div>
+  );
+}

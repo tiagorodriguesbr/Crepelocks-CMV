@@ -1,0 +1,6 @@
+{
+  "name": "Crepelocks CMV & Precificação",
+  "description": "Sistema inteligente de engenharia de cardápio, fichas técnicas, cálculo de CMV e precificação multicanal (Loja e iFood) para Crepelocks.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,109 @@
+{
+  "entities": {
+    "Ingredient": {
+      "title": "Ingredient",
+      "description": "Insumo básico para produção de crepes e itens do cardápio",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "category": { "type": "string" },
+        "unit": { "type": "string" },
+        "cost": { "type": "number" },
+        "lossFactor": { "type": "number" },
+        "minStock": { "type": "number" },
+        "currentStock": { "type": "number" },
+        "supplier": { "type": "string" },
+        "updatedAt": { "type": "string" },
+        "updatedBy": { "type": "string" }
+      },
+      "required": ["id", "name", "category", "unit", "cost"]
+    },
+    "Recipe": {
+      "title": "Recipe",
+      "description": "Ficha técnica e precificação de produto do cardápio",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "classification": { "type": "string" },
+        "category": { "type": "string" },
+        "items": { "type": "array" },
+        "packagingItems": { "type": "array" },
+        "storePrice": { "type": "number" },
+        "ifoodPrice": { "type": "number" },
+        "targetMarkup": { "type": "number" },
+        "updatedAt": { "type": "string" },
+        "updatedBy": { "type": "string" }
+      },
+      "required": ["id", "name", "classification", "category"]
+    },
+    "ChannelSetting": {
+      "title": "ChannelSetting",
+      "description": "Configuração de taxas e comissões por canal de venda",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "commissionPercent": { "type": "number" },
+        "paymentFeePercent": { "type": "number" },
+        "anticipationFeePercent": { "type": "number" },
+        "extraIncentivesPercent": { "type": "number" },
+        "packagingCost": { "type": "number" },
+        "targetMarkup": { "type": "number" }
+      },
+      "required": ["id", "name"]
+    },
+    "User": {
+      "title": "User",
+      "description": "Usuário do sistema e suas permissões",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "email": { "type": "string" },
+        "name": { "type": "string" },
+        "role": { "type": "string" },
+        "twoFactorEnabled": { "type": "boolean" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["id", "email", "role"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Registro de auditoria de alterações críticas e preços",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "timestamp": { "type": "string" },
+        "userEmail": { "type": "string" },
+        "action": { "type": "string" },
+        "entityType": { "type": "string" },
+        "entityId": { "type": "string" },
+        "details": { "type": "string" }
+      },
+      "required": ["id", "timestamp", "userEmail", "action", "details"]
+    }
+  },
+  "firestore": {
+    "/ingredients/{ingredientId}": {
+      "schema": "Ingredient",
+      "description": "Coleção de insumos e ingredientes"
+    },
+    "/recipes/{recipeId}": {
+      "schema": "Recipe",
+      "description": "Coleção de fichas técnicas e precificações"
+    },
+    "/channel_settings/{settingId}": {
+      "schema": "ChannelSetting",
+      "description": "Configurações de taxas dos canais Loja e iFood"
+    },
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "Usuários e perfis de acesso"
+    },
+    "/audit_logs/{logId}": {
+      "schema": "AuditLog",
+      "description": "Logs de auditoria de segurança e custos"
+    }
+  }
+}

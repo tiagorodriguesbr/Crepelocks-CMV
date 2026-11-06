@@ -1,0 +1,940 @@
+import React, { useState, useMemo } from 'react';
+import { Product, Ingredient, RecipeItem, SubRecipe } from '../data/initialData';
+import { MarkupConfig, calculateProductPricing } from '../services/storage';
+import {
+  BookOpen,
+  Search,
+  Plus,
+  Trash2,
+  Edit2,
+  Check,
+  X,
+  Store,
+  Truck,
+  Zap,
+  PenTool,
+  ChevronRight,
+  Filter,
+  DollarSign,
+  Layers,
+  ArrowLeft,
+  Sparkles,
+} from 'lucide-react';
+
+interface RecipesViewProps {
+  products: Product[];
+  ingredients: Ingredient[];
+  subRecipes?: SubRecipe[];
+  markupConfig: MarkupConfig;
+  onUpdateProduct: (product: Product) => void;
+  onAddProduct: (product: Product) => void;
+  onDeleteProduct: (productId: string) => void;
+  canEdit: boolean;
+}
+
+export const RecipesView: React.FC<RecipesViewProps> = ({
+  products,
+  ingredients,
+  subRecipes = [],
+  markupConfig,
+  onUpdateProduct,
+  onAddProduct,
+  onDeleteProduct,
+  canEdit,
+}) => {
+  // 3 sub-tabs requested by user:
+  // 1. Ficha técnica loja padrão
+  // 2. Ficha técnica delivery
+  // 3. Ficha técnica Express
+  const [activeFichaTab, setActiveFichaTab] = useState<'loja' | 'delivery' | 'express'>('delivery');
+
+  const [searchTerm, setSearchTerm] = useState('');
+  const [selectedClassification, setSelectedClassification] = useState('all');
+
+  // Landscape UX: Selected product modal / full breakdown view
+  // When null, user sees the clean full-width landscape table like the uploaded screenshot
+  const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+
+  // Rename product inline
+  const [isEditingRecipeName, setIsEditingRecipeName] = useState(false);
+  const [recipeNameInput, setRecipeNameInput] = useState('');
+
+  // Fast inline add ingredient form (Gemini project style)
+  const [isFastAddOpen, setIsFastAddOpen] = useState(false);
+  const [fastIngName, setFastIngName] = useState('');
+  const [fastIngQty, setFastIngQty] = useState('');
+  const [fastIngPriceKg, setFastIngPriceKg] = useState('');
+  const [fastIngUnit, setFastIngUnit] = useState<'g' | 'un' | 'ml'>('g');
+
+  // Modal for new recipe
+  const [isCreatingNew, setIsCreatingNew] = useState(false);
+  const [newProdName, setNewProdName] = useState('');
+  const [newProdClass, setNewProdClass] = useState('Crepe Mega');
+  const [newProdCat, setNewProdCat] = useState('Classicos');
+
+  // Filter products by active tab & classification
+  const filteredProducts = useMemo(() => {
+    return products.filter((p) => {
+      if (activeFichaTab === 'express') {
+        const isExpress =
+          p.classification === 'Crepe Midi' ||
+          p.classification === 'Crepe Midi Doce' ||
+          p.classification === 'Wraps' ||
+          p.classification === 'Menu Café' ||
+          p.name.toLowerCase().includes('express') ||
+          p.name.toLowerCase().includes('midi');
+        if (!isExpress) return false;
+      }
+
+      const matchSearch =
+        p.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        p.category.toLowerCase().includes(searchTerm.toLowerCase());
+      const matchClass =
+        selectedClassification === 'all' || p.classification === selectedClassification;
+
+      return matchSearch && matchClass;
+    });
+  }, [products, activeFichaTab, searchTerm, selectedClassification]);
+
+  // Unique classifications available
+  const classifications = useMemo(() => {
+    const set = new Set(products.map((p) => p.classification || 'Geral'));
+    return Array.from(set).sort();
+  }, [products]);
+
+  // Ingredient map for quick lookup
+  const ingMap = useMemo(() => {
+    return new Map(ingredients.map((i) => [i.id, i]));
+  }, [ingredients]);
+
+  // Current selected product metrics for both channels
+  const currentMetrics = useMemo(() => {
+    if (!selectedProduct) return null;
+    return {
+      loja: calculateProductPricing(
+        selectedProduct,
+        ingredients,
+        'store',
+        markupConfig,
+        undefined,
+        subRecipes
+      ),
+      delivery: calculateProductPricing(
+        selectedProduct,
+        ingredients,
+        'delivery',
+        markupConfig,
+        undefined,
+        subRecipes
+      ),
+    };
+  }, [selectedProduct, ingredients, markupConfig, subRecipes]);
+
+  // Save renamed product
+  const saveRecipeName = () => {
+    if (!selectedProduct || !recipeNameInput.trim()) return;
+    const updated = {
+      ...selectedProduct,
+      name: recipeNameInput.trim(),
+    };
+    setSelectedProduct(updated);
+    onUpdateProduct(updated);
+    setIsEditingRecipeName(false);
+  };
+
+  // Handle recipe weight changes
+  const handleWeightChange = (itemIdx: number, newWeight: number) => {
+    if (!selectedProduct || !canEdit) return;
+    const nextItems = [...selectedProduct.items];
+    const item = nextItems[itemIdx];
+    const ing = item.ingredientId ? ingMap.get(item.ingredientId) : undefined;
+    let unitCost = ing ? ing.cost : item.cost / (item.weight || 1);
+
+    if (!ing && subRecipes.length > 0) {
+      const sub = subRecipes.find(
+        (s) =>
+          s.id === item.ingredientId ||
+          s.name.toLowerCase() === item.ingredientName.toLowerCase()
+      );
+      if (sub) unitCost = sub.costPerUnit;
+    }
+
+    const lossMultiplier = ing ? 1 + (ing.lossFactor || 0) : 1;
+
+    nextItems[itemIdx] = {
+      ...item,
+      weight: newWeight,
+      cost: Number((unitCost * newWeight * lossMultiplier).toFixed(4)),
+    };
+
+    const updated: Product = {
+      ...selectedProduct,
+      items: nextItems,
+    };
+    setSelectedProduct(updated);
+    onUpdateProduct(updated);
+  };
+
+  // Handle direct cost edit in recipe row
+  const handleItemCostChange = (itemIdx: number, newCost: number) => {
+    if (!selectedProduct || !canEdit) return;
+    const nextItems = [...selectedProduct.items];
+    nextItems[itemIdx] = {
+      ...nextItems[itemIdx],
+      cost: newCost,
+    };
+    const updated: Product = {
+      ...selectedProduct,
+      items: nextItems,
+    };
+    setSelectedProduct(updated);
+    onUpdateProduct(updated);
+  };
+
+  // Remove item from recipe
+  const handleRemoveItem = (itemIdx: number) => {
+    if (!selectedProduct || !canEdit) return;
+    const nextItems = selectedProduct.items.filter((_, idx) => idx !== itemIdx);
+    const updated: Product = {
+      ...selectedProduct,
+      items: nextItems,
+    };
+    setSelectedProduct(updated);
+    onUpdateProduct(updated);
+  };
+
+  // Add ingredient modal state (select from existing Base de Custos or Cálculo de Receitas)
+  const [isSelectAddOpen, setIsSelectAddOpen] = useState(false);
+  const [selectedSourceType, setSelectedSourceType] = useState<'ingredient' | 'subrecipe'>('ingredient');
+  const [selectedItemId, setSelectedItemId] = useState('');
+  const [selectedWeight, setSelectedWeight] = useState<number>(50);
+
+  // Submit selected existing item into recipe
+  const handleAddExistingItem = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedProduct || !selectedItemId) return;
+
+    let itemName = '';
+    let itemUnit = 'g';
+    let unitCost = 0;
+
+    if (selectedSourceType === 'ingredient') {
+      const ing = ingredients.find((i) => i.id === selectedItemId);
+      if (!ing) return;
+      itemName = ing.name;
+      itemUnit = ing.unit;
+      unitCost = ing.cost;
+    } else {
+      const sub = subRecipes.find((s) => s.id === selectedItemId);
+      if (!sub) return;
+      itemName = sub.name;
+      itemUnit = sub.unit;
+      unitCost = sub.costPerUnit;
+    }
+
+    const cost = Number((unitCost * selectedWeight).toFixed(4));
+    const newItem: RecipeItem = {
+      ingredientId: selectedItemId,
+      ingredientName: itemName,
+      weight: selectedWeight,
+      unit: itemUnit,
+      cost,
+    };
+
+    const updated: Product = {
+      ...selectedProduct,
+      items: [...selectedProduct.items, newItem],
+    };
+
+    setSelectedProduct(updated);
+    onUpdateProduct(updated);
+    setIsSelectAddOpen(false);
+    setSelectedItemId('');
+    setSelectedWeight(50);
+  };
+
+  // Create new product
+  const handleCreateProductSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newProdName.trim()) return;
+
+    const newProd: Product = {
+      id: `prod_${Date.now()}`,
+      name: newProdName.trim(),
+      classification: newProdClass,
+      category: newProdCat.trim() || newProdClass,
+      items: [],
+      packagingItems: [],
+      storePrice: 38,
+      ifoodPrice: 42,
+      targetMarkup:
+        activeFichaTab === 'delivery'
+          ? markupConfig.delivery.markup
+          : markupConfig.store.markup,
+    };
+
+    onAddProduct(newProd);
+    setSelectedProduct(newProd);
+    setIsCreatingNew(false);
+    setNewProdName('');
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* 3 Sub-Tabs Header (Loja Padrão vs Delivery vs Express) */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-2.5 shadow-xs flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            onClick={() => setActiveFichaTab('delivery')}
+            className={`flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-xl transition cursor-pointer ${
+              activeFichaTab === 'delivery'
+                ? 'bg-red-600 text-white shadow-md shadow-red-600/20'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            <Truck className="w-4 h-4" />
+            <span>Ficha Técnica Delivery</span>
+          </button>
+
+          <button
+            onClick={() => setActiveFichaTab('loja')}
+            className={`flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-xl transition cursor-pointer ${
+              activeFichaTab === 'loja'
+                ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/20'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            <Store className="w-4 h-4" />
+            <span>Ficha Técnica Loja Padrão</span>
+          </button>
+
+          <button
+            onClick={() => setActiveFichaTab('express')}
+            className={`flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-xl transition cursor-pointer ${
+              activeFichaTab === 'express'
+                ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/20'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            <Zap className="w-4 h-4" />
+            <span>Ficha Técnica Express (Midi & Wraps)</span>
+          </button>
+        </div>
+
+        {canEdit && (
+          <button
+            onClick={() => setIsCreatingNew(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-xl bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 hover:opacity-90 transition cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Nova Ficha Técnica</span>
+          </button>
+        )}
+      </div>
+
+      {/* Filter and Search Bar across full width */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 shadow-xs flex flex-col sm:flex-row items-center justify-between gap-3">
+        <div className="relative flex-1 w-full sm:w-auto">
+          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <input
+            type="text"
+            placeholder="Buscar produto ou crepe..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            className="w-full pl-9 pr-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-red-500"
+          />
+        </div>
+
+        <div className="flex items-center gap-2 w-full sm:w-auto">
+          <Filter className="w-4 h-4 text-slate-400 shrink-0" />
+          <select
+            value={selectedClassification}
+            onChange={(e) => setSelectedClassification(e.target.value)}
+            className="w-full sm:w-64 px-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-700 dark:text-slate-300 focus:outline-none focus:border-red-500 cursor-pointer"
+          >
+            <option value="all">Todas as Categorias ({filteredProducts.length})</option>
+            {classifications.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      {/* Landscape Full-Width Table (Matching the user's uploaded style image) */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xs">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm border-collapse">
+            <thead>
+              <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 text-xs font-semibold">
+                <th className="py-4 px-6">Produto</th>
+                <th className="py-4 px-4">Categoria</th>
+                <th className="py-4 px-4 text-right">Custo insumos</th>
+                <th className="py-4 px-4 text-right">
+                  {activeFichaTab === 'delivery' ? 'Embalagem delivery' : 'Embalagem salão'}
+                </th>
+                <th className="py-4 px-4 text-right">Preço atual*</th>
+                <th className="py-4 px-6 text-center">CMV estimado</th>
+                <th className="py-4 px-4 text-center w-24">Composição</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 font-normal">
+              {filteredProducts.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-12 text-center text-slate-400">
+                    Nenhum produto encontrado com os filtros selecionados.
+                  </td>
+                </tr>
+              ) : (
+                filteredProducts.map((p) => {
+                  const pMetrics = calculateProductPricing(
+                    p,
+                    ingredients,
+                    activeFichaTab === 'delivery' ? 'delivery' : 'store',
+                    markupConfig,
+                    undefined,
+                    subRecipes
+                  );
+
+                  const cmvColor =
+                    pMetrics.cmvTabela <= 25
+                      ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-900/50'
+                      : pMetrics.cmvTabela <= 32
+                      ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-900/50'
+                      : 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-400 border-rose-200 dark:border-rose-900/50';
+
+                  return (
+                    <tr
+                      key={p.id}
+                      onClick={() => {
+                        setSelectedProduct(p);
+                        setIsEditingRecipeName(false);
+                      }}
+                      className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition cursor-pointer group"
+                    >
+                      {/* Produto */}
+                      <td className="py-4 px-6 font-bold text-slate-900 dark:text-slate-100 group-hover:text-red-600 dark:group-hover:text-red-400 transition-colors">
+                        <div className="flex items-center gap-2">
+                          <span>{p.name}</span>
+                          <span className="text-[10px] text-slate-400 font-normal">
+                            ({p.items.length} insumos)
+                          </span>
+                        </div>
+                      </td>
+
+                      {/* Categoria Badge */}
+                      <td className="py-4 px-4">
+                        <span className="text-xs px-2.5 py-1 rounded-full font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200/60 dark:border-slate-700/60">
+                          {p.classification} &bull; {p.category}
+                        </span>
+                      </td>
+
+                      {/* Custo insumos */}
+                      <td className="py-4 px-4 text-right font-mono text-slate-600 dark:text-slate-300">
+                        R$ {pMetrics.custoInsumos.toFixed(2)}
+                      </td>
+
+                      {/* Embalagem delivery */}
+                      <td className="py-4 px-4 text-right font-mono text-slate-600 dark:text-slate-300">
+                        R$ {pMetrics.custoKitViagem.toFixed(2)}
+                      </td>
+
+                      {/* Preço atual* */}
+                      <td className="py-4 px-4 text-right font-mono font-black text-slate-900 dark:text-slate-100 text-base">
+                        R$ {pMetrics.tabelaPreco.toFixed(2)}
+                      </td>
+
+                      {/* CMV estimado */}
+                      <td className="py-4 px-6 text-center">
+                        <span
+                          className={`inline-block px-2.5 py-0.5 rounded-md font-mono font-bold text-xs border ${cmvColor}`}
+                        >
+                          {pMetrics.cmvTabela.toFixed(1)}%
+                        </span>
+                      </td>
+
+                      {/* Ação Composição */}
+                      <td className="py-4 px-4 text-center">
+                        <span className="text-xs font-bold text-red-600 dark:text-red-400 group-hover:underline flex items-center justify-center gap-1">
+                          <span>Ver Ficha</span>
+                          <ChevronRight className="w-3.5 h-3.5" />
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Footnote matching user screenshot */}
+        <div className="p-4 border-t border-slate-100 dark:border-slate-800/80 bg-slate-50/50 dark:bg-slate-900/50 text-[11px] text-slate-400">
+          *Clique em qualquer crepe na tabela para abrir e editar a composição completa de insumos, gramaturas e recheios.
+        </div>
+      </div>
+
+      {/* Modal / Overlay: Composição Detalhada do Produto Selecionado */}
+      {selectedProduct && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-4xl w-full p-6 shadow-2xl flex flex-col max-h-[90vh] overflow-hidden">
+            {/* Header */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-4 shrink-0">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs px-2.5 py-0.5 rounded-full font-bold uppercase bg-red-100 dark:bg-red-950/60 text-red-800 dark:text-red-300">
+                    {selectedProduct.classification}
+                  </span>
+                  <span className="text-xs text-slate-400">&bull; {selectedProduct.category}</span>
+                </div>
+
+                {isEditingRecipeName ? (
+                  <div className="flex items-center gap-1.5 mt-2">
+                    <input
+                      type="text"
+                      value={recipeNameInput}
+                      onChange={(e) => setRecipeNameInput(e.target.value)}
+                      className="px-2.5 py-1 text-base font-bold bg-white dark:bg-slate-800 border border-red-500 rounded-lg text-slate-900 dark:text-slate-100"
+                      autoFocus
+                    />
+                    <button
+                      onClick={saveRecipeName}
+                      className="p-1.5 bg-emerald-600 text-white rounded-lg hover:bg-emerald-500 cursor-pointer"
+                      title="Salvar Nome"
+                    >
+                      <Check className="w-4 h-4" />
+                    </button>
+                    <button
+                      onClick={() => setIsEditingRecipeName(false)}
+                      className="p-1.5 bg-slate-200 dark:bg-slate-700 rounded-lg text-slate-600 dark:text-slate-300 cursor-pointer"
+                      title="Cancelar"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                ) : (
+                  <div
+                    onClick={() => {
+                      if (canEdit) {
+                        setIsEditingRecipeName(true);
+                        setRecipeNameInput(selectedProduct.name);
+                      }
+                    }}
+                    className="cursor-pointer flex items-center gap-2 group mt-1"
+                    title="Clique para renomear este crepe"
+                  >
+                    <h3 className="text-xl font-extrabold text-slate-900 dark:text-slate-100 group-hover:text-red-500 transition-colors truncate">
+                      {selectedProduct.name}
+                    </h3>
+                    {canEdit && (
+                      <Edit2 className="w-3.5 h-3.5 text-slate-400 opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                {canEdit && (
+                  <button
+                    onClick={() => {
+                      if (confirm(`Excluir a ficha técnica de "${selectedProduct.name}"?`)) {
+                        onDeleteProduct(selectedProduct.id);
+                        setSelectedProduct(null);
+                      }
+                    }}
+                    className="p-2 text-slate-400 hover:text-rose-500 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/30 transition cursor-pointer"
+                    title="Excluir Ficha"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                )}
+                <button
+                  onClick={() => setSelectedProduct(null)}
+                  className="p-2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-lg cursor-pointer"
+                  title="Fechar"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Technical Cost Summary KPIs */}
+            {currentMetrics && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 py-4 border-b border-slate-200 dark:border-slate-800 shrink-0">
+                <div className="p-3 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-800">
+                  <div className="text-[10px] uppercase font-bold text-slate-400">
+                    Custo Insumos
+                  </div>
+                  <div className="text-base font-extrabold font-mono text-slate-900 dark:text-slate-100 mt-0.5">
+                    R$ {currentMetrics.loja.custoInsumos.toFixed(2)}
+                  </div>
+                </div>
+
+                <div className="p-3 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-800">
+                  <div className="text-[10px] uppercase font-bold text-slate-400">
+                    {activeFichaTab === 'delivery' ? 'Embalagem Delivery' : 'Embalagem Salão'}
+                  </div>
+                  <div className="text-base font-extrabold font-mono text-slate-900 dark:text-slate-100 mt-0.5">
+                    R${' '}
+                    {activeFichaTab === 'delivery'
+                      ? currentMetrics.delivery.custoKitViagem.toFixed(2)
+                      : currentMetrics.loja.custoKitViagem.toFixed(2)}
+                  </div>
+                </div>
+
+                <div className="p-3 bg-amber-50 dark:bg-amber-950/20 rounded-xl border border-amber-200 dark:border-amber-900/40">
+                  <div className="text-[10px] uppercase font-bold text-amber-800 dark:text-amber-300">
+                    Preço Tabela
+                  </div>
+                  <div className="text-base font-extrabold font-mono text-amber-700 dark:text-amber-400 mt-0.5">
+                    R${' '}
+                    {activeFichaTab === 'delivery'
+                      ? currentMetrics.delivery.tabelaPreco.toFixed(2)
+                      : currentMetrics.loja.tabelaPreco.toFixed(2)}
+                  </div>
+                </div>
+
+                <div className="p-3 bg-emerald-50 dark:bg-emerald-950/20 rounded-xl border border-emerald-200 dark:border-emerald-900/40">
+                  <div className="text-[10px] uppercase font-bold text-emerald-800 dark:text-emerald-300">
+                    CMV Estimado
+                  </div>
+                  <div className="text-base font-extrabold font-mono text-emerald-700 dark:text-emerald-300 mt-0.5">
+                    {activeFichaTab === 'delivery'
+                      ? `${currentMetrics.delivery.cmvTabela.toFixed(1)}%`
+                      : `${currentMetrics.loja.cmvTabela.toFixed(1)}%`}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Scrollable Composition Area */}
+            <div className="flex-1 overflow-y-auto py-4 space-y-4">
+              <div className="flex items-center justify-between">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                  Composição da Receita ({selectedProduct.items.length} insumos)
+                </h4>
+                {canEdit && (
+                  <button
+                    onClick={() => setIsSelectAddOpen(!isSelectAddOpen)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white transition shadow-xs cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Adicionar Insumo Existente</span>
+                  </button>
+                )}
+              </div>
+
+              {/* Add Existing Item Form (Puxando de Base de Custos ou Cálculo de Receitas) */}
+              {isSelectAddOpen && (
+                <form
+                  onSubmit={handleAddExistingItem}
+                  className="bg-slate-50 dark:bg-slate-950 border border-emerald-500/50 p-4 rounded-xl space-y-3.5 animate-in fade-in"
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                      <Layers className="w-3.5 h-3.5 text-emerald-500" />
+                      <span>Selecionar da Base para {selectedProduct.name}</span>
+                    </span>
+
+                    {/* Source Toggle: Base de Custos vs Cálculo de Receitas */}
+                    <div className="flex items-center gap-1 bg-white dark:bg-slate-900 p-1 rounded-lg border border-slate-200 dark:border-slate-800 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedSourceType('ingredient');
+                          setSelectedItemId('');
+                        }}
+                        className={`px-2.5 py-1 rounded font-bold transition cursor-pointer ${
+                          selectedSourceType === 'ingredient'
+                            ? 'bg-emerald-600 text-white'
+                            : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-100'
+                        }`}
+                      >
+                        Base de Custos ({ingredients.filter((i) => !i.isSubRecipe).length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedSourceType('subrecipe');
+                          setSelectedItemId('');
+                        }}
+                        className={`px-2.5 py-1 rounded font-bold transition cursor-pointer ${
+                          selectedSourceType === 'subrecipe'
+                            ? 'bg-amber-500 text-slate-950'
+                            : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-100'
+                        }`}
+                      >
+                        Cálculo de Receitas ({subRecipes.length})
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+                    <div className="sm:col-span-8">
+                      <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                        {selectedSourceType === 'ingredient'
+                          ? 'Escolha o Insumo da Base de Custos'
+                          : 'Escolha a Receita Base / Recheio Próprio'}
+                      </label>
+                      <select
+                        required
+                        value={selectedItemId}
+                        onChange={(e) => setSelectedItemId(e.target.value)}
+                        className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500 cursor-pointer"
+                      >
+                        <option value="">-- Clique para selecionar --</option>
+                        {selectedSourceType === 'ingredient'
+                          ? ingredients
+                              .filter((i) => !i.isSubRecipe)
+                              .map((ing) => (
+                                <option key={ing.id} value={ing.id}>
+                                  {ing.name} (R$ {ing.costPerKg.toFixed(2)}/{ing.unit === 'g' ? 'kg' : ing.unit})
+                                </option>
+                              ))
+                          : subRecipes.map((sub) => (
+                              <option key={sub.id} value={sub.id}>
+                                {sub.name} (R$ {sub.costPerUnit.toFixed(4)}/{sub.unit})
+                              </option>
+                            ))}
+                      </select>
+                    </div>
+
+                    <div className="sm:col-span-4">
+                      <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                        Peso / Quantidade (g ou un)
+                      </label>
+                      <input
+                        type="number"
+                        step="0.1"
+                        required
+                        value={selectedWeight}
+                        onChange={(e) => setSelectedWeight(parseFloat(e.target.value) || 0)}
+                        className="w-full px-3 py-2 text-xs font-mono font-bold bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+                    <button
+                      type="button"
+                      onClick={() => setIsSelectAddOpen(false)}
+                      className="bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={!selectedItemId}
+                      className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white px-4 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition shadow-xs"
+                    >
+                      Incluir na Ficha Técnica
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {/* Composition Table */}
+              <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-800 text-slate-500 font-semibold">
+                      <th className="py-2.5 px-3">Ingrediente</th>
+                      <th className="py-2.5 px-3 text-right">Peso / Qtd</th>
+                      <th className="py-2.5 px-3 text-right">Custo / Unidade</th>
+                      <th className="py-2.5 px-3 text-right">Custo Total</th>
+                      <th className="py-2.5 px-3 text-center w-12">Remover</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-normal">
+                    {selectedProduct.items.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} className="py-8 text-center text-slate-400">
+                          Nenhum ingrediente adicionado nesta ficha técnica.
+                        </td>
+                      </tr>
+                    ) : (
+                      selectedProduct.items.map((item, idx) => {
+                        const ing = item.ingredientId ? ingMap.get(item.ingredientId) : undefined;
+                        let unitCost = ing ? ing.cost : item.cost / (item.weight || 1);
+                        if (!ing && subRecipes.length > 0) {
+                          const sub = subRecipes.find(
+                            (s) =>
+                              s.id === item.ingredientId ||
+                              s.name.toLowerCase() === item.ingredientName.toLowerCase()
+                          );
+                          if (sub) unitCost = sub.costPerUnit;
+                        }
+
+                        return (
+                          <tr
+                            key={`${item.ingredientName}-${idx}`}
+                            className="hover:bg-slate-50/60 dark:hover:bg-slate-800/20"
+                          >
+                            <td className="py-2.5 px-3 font-medium text-slate-900 dark:text-slate-100">
+                              {item.ingredientName}
+                            </td>
+
+                            <td className="py-2.5 px-3 text-right">
+                              {canEdit ? (
+                                <div className="flex items-center justify-end gap-1">
+                                  <input
+                                    type="number"
+                                    step="1"
+                                    value={item.weight}
+                                    onChange={(e) =>
+                                      handleWeightChange(idx, parseFloat(e.target.value) || 0)
+                                    }
+                                    className="w-16 px-1.5 py-0.5 text-right text-xs font-mono bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded"
+                                  />
+                                  <span className="text-[11px] text-slate-400 font-mono">
+                                    {item.unit}
+                                  </span>
+                                </div>
+                              ) : (
+                                <span className="font-mono">
+                                  {item.weight} {item.unit}
+                                </span>
+                              )}
+                            </td>
+
+                            <td className="py-2.5 px-3 text-right font-mono text-slate-500">
+                              R$ {unitCost.toFixed(4)}
+                            </td>
+
+                            <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-900 dark:text-slate-100">
+                              {canEdit ? (
+                                <input
+                                  type="number"
+                                  step="0.01"
+                                  value={item.cost}
+                                  onChange={(e) =>
+                                    handleItemCostChange(idx, parseFloat(e.target.value) || 0)
+                                  }
+                                  className="w-20 px-1.5 py-0.5 text-right text-xs font-mono font-bold bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded"
+                                />
+                              ) : (
+                                <span>R$ {item.cost.toFixed(2)}</span>
+                              )}
+                            </td>
+
+                            <td className="py-2.5 px-3 text-center">
+                              {canEdit && (
+                                <button
+                                  onClick={() => handleRemoveItem(idx)}
+                                  className="p-1 text-slate-400 hover:text-rose-500 transition cursor-pointer"
+                                  title="Remover Insumo"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* Modal Footer */}
+            <div className="flex items-center justify-between pt-4 border-t border-slate-200 dark:border-slate-800 shrink-0">
+              <span className="text-xs text-slate-400">
+                Alterações nos pesos e custos são calculadas em tempo real.
+              </span>
+              <button
+                onClick={() => setSelectedProduct(null)}
+                className="px-5 py-2 text-xs font-bold rounded-xl bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 hover:opacity-90 cursor-pointer"
+              >
+                Concluir Visualização
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Criar Nova Ficha Técnica */}
+      {isCreatingNew && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full p-6 shadow-2xl">
+            <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 mb-4">
+              Nova Ficha Técnica
+            </h3>
+
+            <form onSubmit={handleCreateProductSubmit} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                  Nome do Produto / Crepe
+                </label>
+                <input
+                  type="text"
+                  required
+                  placeholder="Ex: Crepe Carne Louca com Queijo"
+                  value={newProdName}
+                  onChange={(e) => setNewProdName(e.target.value)}
+                  className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                  autoFocus
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                    Classificação
+                  </label>
+                  <select
+                    value={newProdClass}
+                    onChange={(e) => setNewProdClass(e.target.value)}
+                    className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                  >
+                    <option value="Crepe Mega">Crepe Mega</option>
+                    <option value="Crepe Midi">Crepe Midi</option>
+                    <option value="Crepe Mega Doce">Crepe Mega Doce</option>
+                    <option value="Crepe Midi Doce">Crepe Midi Doce</option>
+                    <option value="Panquecas">Panquecas</option>
+                    <option value="Wraps">Wraps</option>
+                    <option value="Tapiocas">Tapiocas</option>
+                    <option value="Saladas mega">Saladas mega</option>
+                    <option value="Saladas midi">Saladas midi</option>
+                    <option value="Sobremesas">Sobremesas</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                    Categoria
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Ex: Classicos"
+                    value={newProdCat}
+                    onChange={(e) => setNewProdCat(e.target.value)}
+                    className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setIsCreatingNew(false)}
+                  className="px-4 py-2 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 text-xs font-bold text-white bg-red-600 hover:bg-red-500 rounded-lg cursor-pointer transition shadow-xs"
+                >
+                  Criar Ficha
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
