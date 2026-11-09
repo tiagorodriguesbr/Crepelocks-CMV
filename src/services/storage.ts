@@ -376,11 +376,14 @@ export interface PricingRowMetrics {
 export function calculateProductPricing(
   product: Product,
   ingredients: Ingredient[],
-  channel: 'delivery' | 'store',
+  channel: 'delivery' | 'store' | 'loja' | 'express',
   markupConfig: MarkupConfig,
   globalMarkupOverride?: number,
   subRecipes?: SubRecipe[]
 ): PricingRowMetrics {
+  // Normalize target channel: 'store' and 'loja' are equivalent (Loja Padrão)
+  const normChannel = channel === 'store' ? 'loja' : channel;
+
   // Build lookup maps by ID and normalized Name
   const ingMapById = new Map(ingredients.map((i) => [i.id, i]));
   const ingMapByName = new Map(ingredients.map((i) => [i.name.toLowerCase().trim(), i]));
@@ -390,6 +393,14 @@ export function calculateProductPricing(
 
   let custoInsumos = 0;
   for (const item of product.items) {
+    // Channel / Ficha scoping:
+    // If item.channel is defined and not 'all', verify if it applies to this channel
+    if (item.channel && item.channel !== 'all') {
+      if (item.channel !== normChannel) {
+        continue; // Skip items specific to other fichas/channels
+      }
+    }
+
     let ing = item.ingredientId ? ingMapById.get(item.ingredientId) : undefined;
     if (!ing) {
       ing = ingMapByName.get(item.ingredientName.toLowerCase().trim());

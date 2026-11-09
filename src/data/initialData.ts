@@ -22,6 +22,7 @@ export interface RecipeItem {
   weight: number;
   unit: string;
   cost: number;
+  channel?: 'all' | 'loja' | 'delivery' | 'express';
 }
 
 export interface PackagingItem {
@@ -55,7 +56,10 @@ export interface SubRecipe {
   name: string;
   category: string;
   unit: string;
-  rendimento: number;
+  pesoBruto?: number; // Peso bruto dos insumos antes do preparo (g ou ml)
+  perdaGrama?: number; // Perda de peso durante o preparo/cocção (g ou ml)
+  perdaPercentual?: number; // % de perda durante o preparo (ex: 30%)
+  rendimento: number; // Rendimento final líquido/pronto (g ou ml)
   totalCost: number;
   costPerUnit: number;
   items: SubRecipeItem[];
@@ -75,6 +79,7 @@ export interface ChannelSettings {
 export interface SystemUser {
   id: string;
   email: string;
+  password?: string;
   name: string;
   role: 'admin' | 'gerente' | 'operador';
   storeAccess?: 'all' | string; // 'all' or specific store ID (ex: 'botafogo')
@@ -87,7 +92,7 @@ export interface AuditLog {
   id: string;
   timestamp: string;
   userEmail: string;
-  action: 'CUSTO_ALTERADO' | 'PRECO_ALTERADO' | 'FICHA_CRIADA' | 'FICHA_EDITADA' | 'REAJUSTE_LOTE' | 'TAXA_ALTERADA' | 'LOGIN';
+  action: 'CUSTO_ALTERADO' | 'PRECO_ALTERADO' | 'FICHA_CRIADA' | 'FICHA_EDITADA' | 'REAJUSTE_LOTE' | 'TAXA_ALTERADA' | 'LOGIN' | 'USUARIO_ALTERADO' | 'USUARIO_CRIADO';
   entityType: 'Ingrediente' | 'Produto' | 'Taxa' | 'Usuário' | 'Receita Base';
   entityName: string;
   details: string;
@@ -120,6 +125,7 @@ export const INITIAL_USERS: SystemUser[] = [
   {
     id: 'user_admin',
     email: 'admin@admin.com',
+    password: 'admin',
     name: 'Administrador Master',
     role: 'admin',
     twoFactorEnabled: false,
@@ -129,6 +135,7 @@ export const INITIAL_USERS: SystemUser[] = [
   {
     id: 'user_gerente',
     email: 'gerente@crepelocks.com.br',
+    password: '123',
     name: 'Gerente Operacional',
     role: 'gerente',
     twoFactorEnabled: false,

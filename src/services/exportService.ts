@@ -56,6 +56,7 @@ export function exportToExcel(
         'Produto': p.name,
         'Classificação': p.classification,
         'Categoria': p.category,
+        'Ficha Técnica': item.channel === 'delivery' ? 'Delivery' : item.channel === 'loja' ? 'Loja Padrão' : item.channel === 'express' ? 'Express' : 'Todas as Fichas',
         'Ingrediente': item.ingredientName,
         'Quantidade': item.weight,
         'Unidade': item.unit,

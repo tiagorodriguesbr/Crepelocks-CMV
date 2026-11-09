@@ -107,7 +107,7 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
     return new Map(ingredients.map((i) => [i.id, i]));
   }, [ingredients]);
 
-  // Current selected product metrics for both channels
+  // Current selected product metrics for all channels (Loja, Delivery, Express)
   const currentMetrics = useMemo(() => {
     if (!selectedProduct) return null;
     return {
@@ -127,8 +127,23 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
         undefined,
         subRecipes
       ),
+      express: calculateProductPricing(
+        selectedProduct,
+        ingredients,
+        'express',
+        markupConfig,
+        undefined,
+        subRecipes
+      ),
     };
   }, [selectedProduct, ingredients, markupConfig, subRecipes]);
+
+  const activeMetrics = useMemo(() => {
+    if (!currentMetrics) return null;
+    if (activeFichaTab === 'delivery') return currentMetrics.delivery;
+    if (activeFichaTab === 'express') return currentMetrics.express;
+    return currentMetrics.loja;
+  }, [currentMetrics, activeFichaTab]);
 
   // Save renamed product
   const saveRecipeName = () => {
@@ -208,6 +223,24 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
   const [selectedSourceType, setSelectedSourceType] = useState<'ingredient' | 'subrecipe'>('ingredient');
   const [selectedItemId, setSelectedItemId] = useState('');
   const [selectedWeight, setSelectedWeight] = useState<number>(50);
+  const [selectedItemChannel, setSelectedItemChannel] = useState<'all' | 'loja' | 'delivery' | 'express'>('all');
+  const [filterRecipeByActiveFicha, setFilterRecipeByActiveFicha] = useState<boolean>(false);
+
+  // Handle direct channel edit in recipe row
+  const handleItemChannelChange = (itemIdx: number, newChannel: 'all' | 'loja' | 'delivery' | 'express') => {
+    if (!selectedProduct || !canEdit) return;
+    const nextItems = [...selectedProduct.items];
+    nextItems[itemIdx] = {
+      ...nextItems[itemIdx],
+      channel: newChannel,
+    };
+    const updated: Product = {
+      ...selectedProduct,
+      items: nextItems,
+    };
+    setSelectedProduct(updated);
+    onUpdateProduct(updated);
+  };
 
   // Submit selected existing item into recipe
   const handleAddExistingItem = (e: React.FormEvent) => {
@@ -239,6 +272,7 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
       weight: selectedWeight,
       unit: itemUnit,
       cost,
+      channel: selectedItemChannel,
     };
 
     const updated: Product = {
@@ -251,6 +285,7 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
     setIsSelectAddOpen(false);
     setSelectedItemId('');
     setSelectedWeight(50);
+    setSelectedItemChannel('all');
   };
 
   // Create new product
@@ -391,7 +426,11 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
                   const pMetrics = calculateProductPricing(
                     p,
                     ingredients,
-                    activeFichaTab === 'delivery' ? 'delivery' : 'store',
+                    activeFichaTab === 'delivery'
+                      ? 'delivery'
+                      : activeFichaTab === 'express'
+                      ? 'express'
+                      : 'store',
                     markupConfig,
                     undefined,
                     subRecipes
@@ -560,38 +599,32 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
             </div>
 
             {/* Technical Cost Summary KPIs */}
-            {currentMetrics && (
+            {activeMetrics && (
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 py-4 border-b border-slate-200 dark:border-slate-800 shrink-0">
                 <div className="p-3 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-800">
                   <div className="text-[10px] uppercase font-bold text-slate-400">
-                    Custo Insumos
+                    Custo Insumos ({activeFichaTab === 'delivery' ? 'Delivery' : activeFichaTab === 'express' ? 'Express' : 'Loja Padrão'})
                   </div>
                   <div className="text-base font-extrabold font-mono text-slate-900 dark:text-slate-100 mt-0.5">
-                    R$ {currentMetrics.loja.custoInsumos.toFixed(2)}
+                    R$ {activeMetrics.custoInsumos.toFixed(2)}
                   </div>
                 </div>
 
                 <div className="p-3 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-800">
                   <div className="text-[10px] uppercase font-bold text-slate-400">
-                    {activeFichaTab === 'delivery' ? 'Embalagem Delivery' : 'Embalagem Salão'}
+                    {activeFichaTab === 'delivery' ? 'Embalagem Delivery' : 'Embalagem Salão / Padrão'}
                   </div>
                   <div className="text-base font-extrabold font-mono text-slate-900 dark:text-slate-100 mt-0.5">
-                    R${' '}
-                    {activeFichaTab === 'delivery'
-                      ? currentMetrics.delivery.custoKitViagem.toFixed(2)
-                      : currentMetrics.loja.custoKitViagem.toFixed(2)}
+                    R$ {activeMetrics.custoKitViagem.toFixed(2)}
                   </div>
                 </div>
 
                 <div className="p-3 bg-amber-50 dark:bg-amber-950/20 rounded-xl border border-amber-200 dark:border-amber-900/40">
                   <div className="text-[10px] uppercase font-bold text-amber-800 dark:text-amber-300">
-                    Preço Tabela
+                    Preço Tabela ({activeFichaTab === 'delivery' ? 'Delivery' : 'Loja / Express'})
                   </div>
                   <div className="text-base font-extrabold font-mono text-amber-700 dark:text-amber-400 mt-0.5">
-                    R${' '}
-                    {activeFichaTab === 'delivery'
-                      ? currentMetrics.delivery.tabelaPreco.toFixed(2)
-                      : currentMetrics.loja.tabelaPreco.toFixed(2)}
+                    R$ {activeMetrics.tabelaPreco.toFixed(2)}
                   </div>
                 </div>
 
@@ -600,9 +633,7 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
                     CMV Estimado
                   </div>
                   <div className="text-base font-extrabold font-mono text-emerald-700 dark:text-emerald-300 mt-0.5">
-                    {activeFichaTab === 'delivery'
-                      ? `${currentMetrics.delivery.cmvTabela.toFixed(1)}%`
-                      : `${currentMetrics.loja.cmvTabela.toFixed(1)}%`}
+                    {activeMetrics.cmvTabela.toFixed(1)}%
                   </div>
                 </div>
               </div>
@@ -610,13 +641,30 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
 
             {/* Scrollable Composition Area */}
             <div className="flex-1 overflow-y-auto py-4 space-y-4">
-              <div className="flex items-center justify-between">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                  Composição da Receita ({selectedProduct.items.length} insumos)
-                </h4>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="flex items-center gap-3">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                    Composição da Receita ({selectedProduct.items.length} insumos)
+                  </h4>
+                  <label className="inline-flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={filterRecipeByActiveFicha}
+                      onChange={(e) => setFilterRecipeByActiveFicha(e.target.checked)}
+                      className="rounded text-emerald-600 focus:ring-emerald-500"
+                    />
+                    <span>
+                      Apenas itens da Ficha {activeFichaTab === 'delivery' ? 'Delivery' : activeFichaTab === 'express' ? 'Express' : 'Loja Padrão'}
+                    </span>
+                  </label>
+                </div>
+
                 {canEdit && (
                   <button
-                    onClick={() => setIsSelectAddOpen(!isSelectAddOpen)}
+                    onClick={() => {
+                      setIsSelectAddOpen(!isSelectAddOpen);
+                      setSelectedItemChannel(activeFichaTab);
+                    }}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white transition shadow-xs cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
@@ -671,7 +719,7 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
-                    <div className="sm:col-span-8">
+                    <div className="sm:col-span-5">
                       <label className="block text-[11px] font-semibold text-slate-500 mb-1">
                         {selectedSourceType === 'ingredient'
                           ? 'Escolha o Insumo da Base de Custos'
@@ -700,7 +748,7 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
                       </select>
                     </div>
 
-                    <div className="sm:col-span-4">
+                    <div className="sm:col-span-3">
                       <label className="block text-[11px] font-semibold text-slate-500 mb-1">
                         Peso / Quantidade (g ou un)
                       </label>
@@ -712,6 +760,22 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
                         onChange={(e) => setSelectedWeight(parseFloat(e.target.value) || 0)}
                         className="w-full px-3 py-2 text-xs font-mono font-bold bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                       />
+                    </div>
+
+                    <div className="sm:col-span-4">
+                      <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                        Ficha Técnica de Destino
+                      </label>
+                      <select
+                        value={selectedItemChannel}
+                        onChange={(e) => setSelectedItemChannel(e.target.value as any)}
+                        className="w-full px-3 py-2 text-xs font-semibold bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500 cursor-pointer"
+                      >
+                        <option value="all">🌐 Todas as Fichas</option>
+                        <option value="delivery">🛵 Ficha Delivery</option>
+                        <option value="loja">🏪 Ficha Loja Padrão</option>
+                        <option value="express">⚡ Ficha Express</option>
+                      </select>
                     </div>
                   </div>
 
@@ -740,6 +804,7 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
                   <thead>
                     <tr className="bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-800 text-slate-500 font-semibold">
                       <th className="py-2.5 px-3">Ingrediente</th>
+                      <th className="py-2.5 px-3">Ficha Técnica</th>
                       <th className="py-2.5 px-3 text-right">Peso / Qtd</th>
                       <th className="py-2.5 px-3 text-right">Custo / Unidade</th>
                       <th className="py-2.5 px-3 text-right">Custo Total</th>
@@ -749,89 +814,123 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-normal">
                     {selectedProduct.items.length === 0 ? (
                       <tr>
-                        <td colSpan={5} className="py-8 text-center text-slate-400">
+                        <td colSpan={6} className="py-8 text-center text-slate-400">
                           Nenhum ingrediente adicionado nesta ficha técnica.
                         </td>
                       </tr>
                     ) : (
-                      selectedProduct.items.map((item, idx) => {
-                        const ing = item.ingredientId ? ingMap.get(item.ingredientId) : undefined;
-                        let unitCost = ing ? ing.cost : item.cost / (item.weight || 1);
-                        if (!ing && subRecipes.length > 0) {
-                          const sub = subRecipes.find(
-                            (s) =>
-                              s.id === item.ingredientId ||
-                              s.name.toLowerCase() === item.ingredientName.toLowerCase()
-                          );
-                          if (sub) unitCost = sub.costPerUnit;
-                        }
+                      selectedProduct.items
+                        .map((item, originalIdx) => ({ item, originalIdx }))
+                        .filter(({ item }) => {
+                          if (!filterRecipeByActiveFicha) return true;
+                          const itChan = item.channel || 'all';
+                          return itChan === 'all' || itChan === activeFichaTab;
+                        })
+                        .map(({ item, originalIdx }) => {
+                          const ing = item.ingredientId ? ingMap.get(item.ingredientId) : undefined;
+                          let unitCost = ing ? ing.cost : item.cost / (item.weight || 1);
+                          if (!ing && subRecipes.length > 0) {
+                            const sub = subRecipes.find(
+                              (s) =>
+                                s.id === item.ingredientId ||
+                                s.name.toLowerCase() === item.ingredientName.toLowerCase()
+                            );
+                            if (sub) unitCost = sub.costPerUnit;
+                          }
 
-                        return (
-                          <tr
-                            key={`${item.ingredientName}-${idx}`}
-                            className="hover:bg-slate-50/60 dark:hover:bg-slate-800/20"
-                          >
-                            <td className="py-2.5 px-3 font-medium text-slate-900 dark:text-slate-100">
-                              {item.ingredientName}
-                            </td>
+                          return (
+                            <tr
+                              key={`${item.ingredientName}-${originalIdx}`}
+                              className="hover:bg-slate-50/60 dark:hover:bg-slate-800/20"
+                            >
+                              <td className="py-2.5 px-3 font-medium text-slate-900 dark:text-slate-100">
+                                {item.ingredientName}
+                              </td>
 
-                            <td className="py-2.5 px-3 text-right">
-                              {canEdit ? (
-                                <div className="flex items-center justify-end gap-1">
+                              <td className="py-2.5 px-3">
+                                {canEdit ? (
+                                  <select
+                                    value={item.channel || 'all'}
+                                    onChange={(e) =>
+                                      handleItemChannelChange(originalIdx, e.target.value as any)
+                                    }
+                                    className="px-2 py-1 text-[11px] font-bold rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 cursor-pointer"
+                                  >
+                                    <option value="all">🌐 Todas</option>
+                                    <option value="delivery">🛵 Delivery</option>
+                                    <option value="loja">🏪 Loja Padrão</option>
+                                    <option value="express">⚡ Express</option>
+                                  </select>
+                                ) : (
+                                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
+                                    {item.channel === 'delivery'
+                                      ? '🛵 Delivery'
+                                      : item.channel === 'loja'
+                                      ? '🏪 Loja'
+                                      : item.channel === 'express'
+                                      ? '⚡ Express'
+                                      : '🌐 Todas'}
+                                  </span>
+                                )}
+                              </td>
+
+                              <td className="py-2.5 px-3 text-right">
+                                {canEdit ? (
+                                  <div className="flex items-center justify-end gap-1">
+                                    <input
+                                      type="number"
+                                      step="1"
+                                      value={item.weight}
+                                      onChange={(e) =>
+                                        handleWeightChange(originalIdx, parseFloat(e.target.value) || 0)
+                                      }
+                                      className="w-16 px-1.5 py-0.5 text-right text-xs font-mono bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded"
+                                    />
+                                    <span className="text-[11px] text-slate-400 font-mono">
+                                      {item.unit}
+                                    </span>
+                                  </div>
+                                ) : (
+                                  <span className="font-mono">
+                                    {item.weight} {item.unit}
+                                  </span>
+                                )}
+                              </td>
+
+                              <td className="py-2.5 px-3 text-right font-mono text-slate-500">
+                                R$ {unitCost.toFixed(4)}
+                              </td>
+
+                              <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-900 dark:text-slate-100">
+                                {canEdit ? (
                                   <input
                                     type="number"
-                                    step="1"
-                                    value={item.weight}
+                                    step="0.01"
+                                    value={item.cost}
                                     onChange={(e) =>
-                                      handleWeightChange(idx, parseFloat(e.target.value) || 0)
+                                      handleItemCostChange(originalIdx, parseFloat(e.target.value) || 0)
                                     }
-                                    className="w-16 px-1.5 py-0.5 text-right text-xs font-mono bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded"
+                                    className="w-20 px-1.5 py-0.5 text-right text-xs font-mono font-bold bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded"
                                   />
-                                  <span className="text-[11px] text-slate-400 font-mono">
-                                    {item.unit}
-                                  </span>
-                                </div>
-                              ) : (
-                                <span className="font-mono">
-                                  {item.weight} {item.unit}
-                                </span>
-                              )}
-                            </td>
+                                ) : (
+                                  <span>R$ {item.cost.toFixed(2)}</span>
+                                )}
+                              </td>
 
-                            <td className="py-2.5 px-3 text-right font-mono text-slate-500">
-                              R$ {unitCost.toFixed(4)}
-                            </td>
-
-                            <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-900 dark:text-slate-100">
-                              {canEdit ? (
-                                <input
-                                  type="number"
-                                  step="0.01"
-                                  value={item.cost}
-                                  onChange={(e) =>
-                                    handleItemCostChange(idx, parseFloat(e.target.value) || 0)
-                                  }
-                                  className="w-20 px-1.5 py-0.5 text-right text-xs font-mono font-bold bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded"
-                                />
-                              ) : (
-                                <span>R$ {item.cost.toFixed(2)}</span>
-                              )}
-                            </td>
-
-                            <td className="py-2.5 px-3 text-center">
-                              {canEdit && (
-                                <button
-                                  onClick={() => handleRemoveItem(idx)}
-                                  className="p-1 text-slate-400 hover:text-rose-500 transition cursor-pointer"
-                                  title="Remover Insumo"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              )}
-                            </td>
-                          </tr>
-                        );
-                      })
+                              <td className="py-2.5 px-3 text-center">
+                                {canEdit && (
+                                  <button
+                                    onClick={() => handleRemoveItem(originalIdx)}
+                                    className="p-1 text-slate-400 hover:text-rose-500 transition cursor-pointer"
+                                    title="Remover Insumo"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })
                     )}
                   </tbody>
                 </table>

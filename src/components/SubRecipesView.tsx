@@ -16,6 +16,10 @@ import {
   Layers,
   ChevronRight,
   Filter,
+  Globe,
+  Truck,
+  Store,
+  Zap,
 } from 'lucide-react';
 
 interface SubRecipesViewProps {
@@ -51,6 +55,7 @@ export const SubRecipesView: React.FC<SubRecipesViewProps> = ({
 
   // Modal / tab for linking management
   const [isLinkingModalOpen, setIsLinkingModalOpen] = useState(false);
+  const [targetFicha, setTargetFicha] = useState<'all' | 'delivery' | 'loja' | 'express'>('all');
   const [productSearchTerm, setProductSearchTerm] = useState('');
   const [linkingGrams, setLinkingGrams] = useState<number>(50);
 
@@ -66,7 +71,9 @@ export const SubRecipesView: React.FC<SubRecipesViewProps> = ({
   const [isCreatingNew, setIsCreatingNew] = useState(false);
   const [newSubName, setNewSubName] = useState('');
   const [newSubCat, setNewSubCat] = useState('Recheios Salgados');
-  const [newSubRendimento, setNewSubRendimento] = useState<number>(1000);
+  const [newSubPesoBruto, setNewSubPesoBruto] = useState<number>(2000);
+  const [newSubPerdaGrama, setNewSubPerdaGrama] = useState<number>(600);
+  const [newSubRendimento, setNewSubRendimento] = useState<number>(1400);
   const [newSubUnit, setNewSubUnit] = useState('g');
 
   const categories = useMemo(() => {
@@ -83,6 +90,20 @@ export const SubRecipesView: React.FC<SubRecipesViewProps> = ({
       return matchSearch && matchCat;
     });
   }, [subRecipes, searchTerm, selectedCategory]);
+
+  // Helper to compute raw items weight sum
+  const getRawItemsWeightSum = (sr: SubRecipe) => {
+    return sr.items.reduce(
+      (acc, it) =>
+        acc +
+        (it.unit === sr.unit ||
+        (it.unit === 'g' && sr.unit === 'g') ||
+        (it.unit === 'ml' && sr.unit === 'ml')
+          ? it.quantity
+          : 0),
+      0
+    );
+  };
 
   // Recalculate item cost or quantity
   const handleItemCostChange = (itemIdx: number, newCost: number) => {
@@ -117,13 +138,112 @@ export const SubRecipesView: React.FC<SubRecipesViewProps> = ({
     onUpdateSubRecipe(updated);
   };
 
-  const handleRendimentoChange = (newRend: number) => {
+  // Interactive Loss & Yield handlers
+  const handlePesoBrutoChange = (newPesoBruto: number) => {
     if (!selectedSubRecipe || !canEdit) return;
+    const pb = Math.max(0, newPesoBruto);
+    const currentPerda = selectedSubRecipe.perdaGrama ?? 0;
+    const rend = Math.max(1, pb - currentPerda);
+    const perdaPct = pb > 0 ? Number(((currentPerda / pb) * 100).toFixed(1)) : 0;
     const costPerUnit =
-      newRend > 0 ? Number((selectedSubRecipe.totalCost / newRend).toFixed(4)) : 0;
+      rend > 0 ? Number((selectedSubRecipe.totalCost / rend).toFixed(4)) : 0;
+
     const updated: SubRecipe = {
       ...selectedSubRecipe,
-      rendimento: newRend,
+      pesoBruto: pb,
+      perdaGrama: currentPerda,
+      perdaPercentual: perdaPct,
+      rendimento: rend,
+      costPerUnit,
+    };
+    setSelectedSubRecipe(updated);
+    onUpdateSubRecipe(updated);
+  };
+
+  const handlePerdaGramaChange = (newPerdaGrama: number) => {
+    if (!selectedSubRecipe || !canEdit) return;
+    const rawSum = getRawItemsWeightSum(selectedSubRecipe);
+    const pb = selectedSubRecipe.pesoBruto ?? (rawSum || selectedSubRecipe.rendimento);
+    const perda = Math.max(0, newPerdaGrama);
+    const rend = Math.max(1, pb - perda);
+    const perdaPct = pb > 0 ? Number(((perda / pb) * 100).toFixed(1)) : 0;
+    const costPerUnit =
+      rend > 0 ? Number((selectedSubRecipe.totalCost / rend).toFixed(4)) : 0;
+
+    const updated: SubRecipe = {
+      ...selectedSubRecipe,
+      pesoBruto: pb,
+      perdaGrama: perda,
+      perdaPercentual: perdaPct,
+      rendimento: rend,
+      costPerUnit,
+    };
+    setSelectedSubRecipe(updated);
+    onUpdateSubRecipe(updated);
+  };
+
+  const handlePerdaPercentualChange = (newPct: number) => {
+    if (!selectedSubRecipe || !canEdit) return;
+    const rawSum = getRawItemsWeightSum(selectedSubRecipe);
+    const pb = selectedSubRecipe.pesoBruto ?? (rawSum || selectedSubRecipe.rendimento);
+    const pct = Math.max(0, Math.min(99.9, newPct));
+    const perda = Number((pb * (pct / 100)).toFixed(0));
+    const rend = Math.max(1, pb - perda);
+    const costPerUnit =
+      rend > 0 ? Number((selectedSubRecipe.totalCost / rend).toFixed(4)) : 0;
+
+    const updated: SubRecipe = {
+      ...selectedSubRecipe,
+      pesoBruto: pb,
+      perdaGrama: perda,
+      perdaPercentual: Number(pct.toFixed(1)),
+      rendimento: rend,
+      costPerUnit,
+    };
+    setSelectedSubRecipe(updated);
+    onUpdateSubRecipe(updated);
+  };
+
+  const handleRendimentoChange = (newRend: number) => {
+    if (!selectedSubRecipe || !canEdit) return;
+    const rawSum = getRawItemsWeightSum(selectedSubRecipe);
+    const pb = selectedSubRecipe.pesoBruto ?? (rawSum || newRend);
+    const rend = Math.max(1, newRend);
+    const perda = Math.max(0, pb - rend);
+    const perdaPct = pb > 0 ? Number(((perda / pb) * 100).toFixed(1)) : 0;
+    const costPerUnit =
+      rend > 0 ? Number((selectedSubRecipe.totalCost / rend).toFixed(4)) : 0;
+
+    const updated: SubRecipe = {
+      ...selectedSubRecipe,
+      pesoBruto: pb,
+      perdaGrama: perda,
+      perdaPercentual: perdaPct,
+      rendimento: rend,
+      costPerUnit,
+    };
+    setSelectedSubRecipe(updated);
+    onUpdateSubRecipe(updated);
+  };
+
+  const handleSyncWithRawItems = () => {
+    if (!selectedSubRecipe || !canEdit) return;
+    const rawSum = getRawItemsWeightSum(selectedSubRecipe);
+    if (rawSum <= 0) return;
+    const perda =
+      selectedSubRecipe.perdaGrama ??
+      (rawSum > selectedSubRecipe.rendimento ? rawSum - selectedSubRecipe.rendimento : 0);
+    const rend = Math.max(1, rawSum - perda);
+    const perdaPct = rawSum > 0 ? Number(((perda / rawSum) * 100).toFixed(1)) : 0;
+    const costPerUnit =
+      rend > 0 ? Number((selectedSubRecipe.totalCost / rend).toFixed(4)) : 0;
+
+    const updated: SubRecipe = {
+      ...selectedSubRecipe,
+      pesoBruto: rawSum,
+      perdaGrama: perda,
+      perdaPercentual: perdaPct,
+      rendimento: rend,
       costPerUnit,
     };
     setSelectedSubRecipe(updated);
@@ -213,26 +333,35 @@ export const SubRecipesView: React.FC<SubRecipesViewProps> = ({
     );
   }, [selectedSubRecipe, products]);
 
-  // Link or unlink this sub-recipe to a product
-  const handleToggleProductLink = (product: Product) => {
+  // Link or unlink this sub-recipe to a product with target ficha
+  const handleToggleProductLink = (product: Product, specificFicha?: 'all' | 'delivery' | 'loja' | 'express') => {
     if (!selectedSubRecipe || !onUpdateProduct || !canEdit) return;
     const nameNorm = selectedSubRecipe.name.toLowerCase().trim();
-    const isLinked = product.items.some((it) => it.ingredientName.toLowerCase().trim() === nameNorm);
+    const fichaToUse = specificFicha || targetFicha;
 
-    if (isLinked) {
+    const existingIndex = product.items.findIndex((it) => {
+      const matchName =
+        (it.ingredientId && it.ingredientId === selectedSubRecipe.id) ||
+        it.ingredientName.toLowerCase().trim() === nameNorm;
+      if (!matchName) return false;
+      const itChan = it.channel || 'all';
+      return fichaToUse === 'all' ? true : itChan === fichaToUse || itChan === 'all';
+    });
+
+    if (existingIndex >= 0) {
       // Unlink
-      const nextItems = product.items.filter(
-        (it) => it.ingredientName.toLowerCase().trim() !== nameNorm
-      );
+      const nextItems = product.items.filter((_, idx) => idx !== existingIndex);
       onUpdateProduct({ ...product, items: nextItems });
     } else {
-      // Link with current sub-recipe cost and specified grams
+      // Link with current sub-recipe cost, specified grams and target channel
       const cost = Number((selectedSubRecipe.costPerUnit * linkingGrams).toFixed(4));
       const newItem = {
+        ingredientId: selectedSubRecipe.id,
         ingredientName: selectedSubRecipe.name,
         weight: linkingGrams,
         unit: selectedSubRecipe.unit,
         cost,
+        channel: fichaToUse,
       };
       onUpdateProduct({ ...product, items: [...product.items, newItem] });
     }
@@ -240,14 +369,22 @@ export const SubRecipesView: React.FC<SubRecipesViewProps> = ({
 
   const handleCreateNewSubRecipe = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newSubName) return;
+    if (!newSubName.trim()) return;
+
+    const pb = newSubPesoBruto > 0 ? newSubPesoBruto : 2000;
+    const perda = newSubPerdaGrama >= 0 ? newSubPerdaGrama : Math.max(0, pb - newSubRendimento);
+    const rend = newSubRendimento > 0 ? newSubRendimento : Math.max(1, pb - perda);
+    const perdaPct = pb > 0 ? Number(((perda / pb) * 100).toFixed(1)) : 0;
 
     const created: SubRecipe = {
       id: `sub_${Date.now()}`,
-      name: newSubName.toUpperCase(),
-      category: newSubCat,
+      name: newSubName.trim().toUpperCase(),
+      category: newSubCat.trim() || 'Recheios Salgados',
       unit: newSubUnit,
-      rendimento: newSubRendimento,
+      pesoBruto: pb,
+      perdaGrama: perda,
+      perdaPercentual: perdaPct,
+      rendimento: rend,
       totalCost: 0,
       costPerUnit: 0,
       items: [],
@@ -334,23 +471,34 @@ export const SubRecipesView: React.FC<SubRecipesViewProps> = ({
             <thead>
               <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 text-xs font-semibold">
                 <th className="py-4 px-6">Receita / Preparação</th>
-                <th className="py-4 px-4">Categoria</th>
-                <th className="py-4 px-4 text-right">Rendimento Batelada</th>
-                <th className="py-4 px-4 text-right">Custo Total</th>
-                <th className="py-4 px-4 text-right">Custo Efetivo Final</th>
-                <th className="py-4 px-6 text-center">Produtos Vinculados</th>
+                <th className="py-4 px-3">Categoria</th>
+                <th className="py-4 px-3 text-right">Peso Cru (Insumos)</th>
+                <th className="py-4 px-3 text-right text-rose-500 dark:text-rose-400">Perda Preparo</th>
+                <th className="py-4 px-3 text-right text-emerald-600 dark:text-emerald-400">Rendimento Pronto</th>
+                <th className="py-4 px-3 text-right">Custo Total</th>
+                <th className="py-4 px-4 text-right bg-amber-50/50 dark:bg-amber-950/20 text-amber-900 dark:text-amber-300">
+                  Custo Efetivo Final
+                </th>
+                <th className="py-4 px-4 text-center">Produtos Vinculados</th>
                 <th className="py-4 px-4 text-center w-24">Composição</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 font-normal">
               {filteredSubRecipes.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-12 text-center text-slate-400">
+                  <td colSpan={9} className="py-12 text-center text-slate-400">
                     Nenhuma receita encontrada.
                   </td>
                 </tr>
               ) : (
                 filteredSubRecipes.map((sr) => {
+                  const rawSum = getRawItemsWeightSum(sr);
+                  const pb = sr.pesoBruto ?? (rawSum || sr.rendimento);
+                  const perdaG =
+                    sr.perdaGrama ?? (pb > sr.rendimento ? pb - sr.rendimento : 0);
+                  const perdaP =
+                    sr.perdaPercentual ??
+                    (pb > 0 ? Number(((perdaG / pb) * 100).toFixed(1)) : 0);
                   const costPerKg =
                     sr.unit === 'g' || sr.unit === 'ml' ? sr.costPerUnit * 1000 : sr.costPerUnit;
                   const linkedCount = products.filter((p) =>
@@ -379,24 +527,40 @@ export const SubRecipesView: React.FC<SubRecipesViewProps> = ({
                       </td>
 
                       {/* Categoria */}
-                      <td className="py-4 px-4">
+                      <td className="py-4 px-3">
                         <span className="text-xs px-2.5 py-1 rounded-full font-semibold bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-200/60 dark:border-amber-900/40">
                           {sr.category}
                         </span>
                       </td>
 
-                      {/* Rendimento */}
-                      <td className="py-4 px-4 text-right font-mono text-slate-700 dark:text-slate-300">
+                      {/* Peso Cru Inicial */}
+                      <td className="py-4 px-3 text-right font-mono text-slate-600 dark:text-slate-400">
+                        {pb} {sr.unit}
+                      </td>
+
+                      {/* Perda de Preparo / Cocção */}
+                      <td className="py-4 px-3 text-right font-mono text-xs">
+                        {perdaG > 0 ? (
+                          <span className="px-2 py-0.5 rounded font-bold bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400">
+                            -{perdaG} {sr.unit} ({perdaP}%)
+                          </span>
+                        ) : (
+                          <span className="text-slate-400">0%</span>
+                        )}
+                      </td>
+
+                      {/* Rendimento Pronto */}
+                      <td className="py-4 px-3 text-right font-mono font-bold text-emerald-600 dark:text-emerald-400">
                         {sr.rendimento} {sr.unit}
                       </td>
 
                       {/* Custo Total */}
-                      <td className="py-4 px-4 text-right font-mono text-slate-600 dark:text-slate-400">
+                      <td className="py-4 px-3 text-right font-mono text-slate-600 dark:text-slate-400">
                         R$ {sr.totalCost.toFixed(2)}
                       </td>
 
                       {/* Custo Efetivo Final */}
-                      <td className="py-4 px-4 text-right font-mono font-black text-amber-600 dark:text-amber-400 text-base">
+                      <td className="py-4 px-4 text-right font-mono font-black text-amber-600 dark:text-amber-400 text-base bg-amber-50/30 dark:bg-amber-950/10">
                         R$ {costPerKg.toFixed(2)}/{sr.unit === 'g' ? 'kg' : sr.unit}
                         <div className="text-[10px] font-normal text-slate-400">
                           (R$ {sr.costPerUnit.toFixed(4)}/{sr.unit})
@@ -404,7 +568,7 @@ export const SubRecipesView: React.FC<SubRecipesViewProps> = ({
                       </td>
 
                       {/* Produtos Vinculados */}
-                      <td className="py-4 px-6 text-center">
+                      <td className="py-4 px-4 text-center">
                         <span
                           className={`inline-block px-2.5 py-0.5 rounded-md font-mono font-bold text-xs border ${
                             linkedCount > 0
@@ -526,60 +690,184 @@ export const SubRecipesView: React.FC<SubRecipesViewProps> = ({
               </div>
             </div>
 
-            {/* KPIs Rendimento & Custo Final */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 py-4 border-b border-slate-200 dark:border-slate-800 shrink-0">
-              <div className="p-3.5 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-800">
-                <div className="text-[10px] uppercase font-bold text-slate-400">
-                  Custo Total da Batelada
-                </div>
-                <div className="text-xl font-extrabold font-mono text-slate-900 dark:text-slate-100 mt-0.5">
-                  R$ {selectedSubRecipe.totalCost.toFixed(2)}
-                </div>
-              </div>
+            {/* Balanço de Massa, Perda no Preparo (Fator de Cocção) & Custo Efetivo */}
+            {(() => {
+              const rawSum = getRawItemsWeightSum(selectedSubRecipe);
+              const currentPesoBruto =
+                selectedSubRecipe.pesoBruto ?? (rawSum || selectedSubRecipe.rendimento);
+              const currentPerdaGrama =
+                selectedSubRecipe.perdaGrama ??
+                (currentPesoBruto > selectedSubRecipe.rendimento
+                  ? currentPesoBruto - selectedSubRecipe.rendimento
+                  : 0);
+              const currentPerdaPct =
+                selectedSubRecipe.perdaPercentual ??
+                (currentPesoBruto > 0
+                  ? Number(((currentPerdaGrama / currentPesoBruto) * 100).toFixed(1))
+                  : 0);
+              const costPerKg =
+                selectedSubRecipe.unit === 'g' || selectedSubRecipe.unit === 'ml'
+                  ? selectedSubRecipe.costPerUnit * 1000
+                  : selectedSubRecipe.costPerUnit;
+              const costPerKgCruSemPerda =
+                currentPesoBruto > 0
+                  ? (selectedSubRecipe.totalCost / currentPesoBruto) *
+                    (selectedSubRecipe.unit === 'g' || selectedSubRecipe.unit === 'ml' ? 1000 : 1)
+                  : 0;
 
-              <div className="p-3.5 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-800">
-                <div className="text-[10px] uppercase font-bold text-slate-400">
-                  Rendimento Final
-                </div>
-                <div className="flex items-center gap-1.5 mt-0.5">
-                  {canEdit ? (
-                    <input
-                      type="number"
-                      step="1"
-                      value={selectedSubRecipe.rendimento}
-                      onChange={(e) => handleRendimentoChange(parseFloat(e.target.value) || 1)}
-                      className="w-24 px-2 py-0.5 text-base font-extrabold font-mono bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg"
-                    />
-                  ) : (
-                    <span className="text-xl font-extrabold font-mono">
-                      {selectedSubRecipe.rendimento}
+              return (
+                <div className="py-4 border-b border-slate-200 dark:border-slate-800 space-y-3 shrink-0">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <span className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                      <Scale className="w-4 h-4 text-amber-500" />
+                      <span>Balanço de Massa & Perda no Preparo (Fator de Cocção)</span>
                     </span>
-                  )}
-                  <span className="text-xs font-mono text-slate-400">
-                    {selectedSubRecipe.unit}
-                  </span>
-                </div>
-              </div>
+                    {canEdit && rawSum > 0 && rawSum !== currentPesoBruto && (
+                      <button
+                        onClick={handleSyncWithRawItems}
+                        className="text-[11px] font-bold text-amber-600 dark:text-amber-400 hover:underline cursor-pointer"
+                        title="Ajusta o Peso Cru para a soma exata dos ingredientes cadastrados na tabela"
+                      >
+                        Sincronizar Peso Cru com Insumos ({rawSum} {selectedSubRecipe.unit})
+                      </button>
+                    )}
+                  </div>
 
-              <div className="p-3.5 bg-amber-50 dark:bg-amber-950/30 rounded-xl border border-amber-200 dark:border-amber-900/40">
-                <div className="text-[10px] uppercase font-bold text-amber-800 dark:text-amber-300">
-                  Custo Efetivo Final
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    {/* 1. Peso Cru Inicial */}
+                    <div className="p-3 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-800">
+                      <div className="text-[10px] uppercase font-bold text-slate-400 flex items-center justify-between">
+                        <span>1. Peso Cru Inicial</span>
+                        <span className="text-[9px] text-slate-400 font-mono">Antes do preparo</span>
+                      </div>
+                      <div className="flex items-center gap-1.5 mt-1.5">
+                        {canEdit ? (
+                          <input
+                            type="number"
+                            step="1"
+                            value={currentPesoBruto}
+                            onChange={(e) => handlePesoBrutoChange(parseFloat(e.target.value) || 0)}
+                            className="w-full px-2.5 py-1 text-sm font-extrabold font-mono bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-amber-500"
+                          />
+                        ) : (
+                          <span className="text-base font-extrabold font-mono text-slate-900 dark:text-slate-100">
+                            {currentPesoBruto}
+                          </span>
+                        )}
+                        <span className="text-xs font-mono text-slate-400 shrink-0">
+                          {selectedSubRecipe.unit}
+                        </span>
+                      </div>
+                      <div className="text-[10px] text-slate-400 mt-1">
+                        Soma dos insumos: {rawSum} {selectedSubRecipe.unit}
+                      </div>
+                    </div>
+
+                    {/* 2. Perda de Peso no Preparo */}
+                    <div className="p-3 bg-rose-50/50 dark:bg-rose-950/20 rounded-xl border border-rose-200/80 dark:border-rose-900/40">
+                      <div className="text-[10px] uppercase font-bold text-rose-700 dark:text-rose-400 flex items-center justify-between">
+                        <span>2. Perda no Preparo</span>
+                        <span className="text-[9px] text-rose-500 font-mono">Quebra / Água</span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5 mt-1.5">
+                        <div>
+                          <label className="block text-[9px] text-rose-600/90 dark:text-rose-400/90 font-bold mb-0.5">
+                            Perda ({selectedSubRecipe.unit})
+                          </label>
+                          {canEdit ? (
+                            <input
+                              type="number"
+                              step="1"
+                              value={currentPerdaGrama}
+                              onChange={(e) => handlePerdaGramaChange(parseFloat(e.target.value) || 0)}
+                              className="w-full px-2 py-1 text-xs font-extrabold font-mono bg-white dark:bg-slate-900 border border-rose-300 dark:border-rose-800 rounded-lg text-rose-700 dark:text-rose-300 focus:outline-none focus:border-rose-500"
+                            />
+                          ) : (
+                            <span className="text-xs font-extrabold font-mono text-rose-700 dark:text-rose-300">
+                              {currentPerdaGrama} {selectedSubRecipe.unit}
+                            </span>
+                          )}
+                        </div>
+                        <div>
+                          <label className="block text-[9px] text-rose-600/90 dark:text-rose-400/90 font-bold mb-0.5">
+                            % Perda
+                          </label>
+                          {canEdit ? (
+                            <input
+                              type="number"
+                              step="0.1"
+                              value={currentPerdaPct}
+                              onChange={(e) => handlePerdaPercentualChange(parseFloat(e.target.value) || 0)}
+                              className="w-full px-2 py-1 text-xs font-extrabold font-mono bg-white dark:bg-slate-900 border border-rose-300 dark:border-rose-800 rounded-lg text-rose-700 dark:text-rose-300 focus:outline-none focus:border-rose-500"
+                            />
+                          ) : (
+                            <span className="text-xs font-extrabold font-mono text-rose-700 dark:text-rose-300">
+                              {currentPerdaPct}%
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <div className="text-[10px] text-rose-600/80 dark:text-rose-400/80 mt-1">
+                        Ex: 2kg vira 1,4kg (-600g ou -30%)
+                      </div>
+                    </div>
+
+                    {/* 3. Rendimento Final Pronto (Líquido) */}
+                    <div className="p-3 bg-emerald-50/50 dark:bg-emerald-950/20 rounded-xl border border-emerald-200/80 dark:border-emerald-900/40">
+                      <div className="text-[10px] uppercase font-bold text-emerald-700 dark:text-emerald-400 flex items-center justify-between">
+                        <span>3. Rendimento Pronto</span>
+                        <span className="text-[9px] text-emerald-600 font-mono">Pós-cocção</span>
+                      </div>
+                      <div className="flex items-center gap-1.5 mt-1.5">
+                        {canEdit ? (
+                          <input
+                            type="number"
+                            step="1"
+                            value={selectedSubRecipe.rendimento}
+                            onChange={(e) => handleRendimentoChange(parseFloat(e.target.value) || 1)}
+                            className="w-full px-2.5 py-1 text-sm font-extrabold font-mono bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-800 rounded-lg text-emerald-800 dark:text-emerald-300 focus:outline-none focus:border-emerald-500"
+                          />
+                        ) : (
+                          <span className="text-base font-extrabold font-mono text-emerald-700 dark:text-emerald-300">
+                            {selectedSubRecipe.rendimento}
+                          </span>
+                        )}
+                        <span className="text-xs font-mono text-slate-400 shrink-0">
+                          {selectedSubRecipe.unit}
+                        </span>
+                      </div>
+                      <div className="text-[10px] text-emerald-600/90 dark:text-emerald-400/80 mt-1 font-medium">
+                        Peso limpo utilizável no crepe
+                      </div>
+                    </div>
+
+                    {/* 4. Custo Total & Custo Efetivo Final */}
+                    <div className="p-3 bg-amber-50 dark:bg-amber-950/30 rounded-xl border border-amber-200 dark:border-amber-900/40">
+                      <div className="text-[10px] uppercase font-bold text-amber-800 dark:text-amber-300 flex items-center justify-between">
+                        <span>4. Custo Efetivo Pronto</span>
+                        <span className="text-[9px] text-amber-600 font-mono">
+                          Batelada: R$ {selectedSubRecipe.totalCost.toFixed(2)}
+                        </span>
+                      </div>
+                      <div className="text-lg font-extrabold font-mono text-amber-700 dark:text-amber-400 mt-1">
+                        R$ {costPerKg.toFixed(2)}
+                        <span className="text-xs font-normal text-amber-600 dark:text-amber-300">
+                          /{selectedSubRecipe.unit === 'g' ? 'kg' : selectedSubRecipe.unit}
+                        </span>
+                      </div>
+                      <div className="text-[10px] font-mono text-amber-700/80 dark:text-amber-400/80 mt-1">
+                        R$ {selectedSubRecipe.costPerUnit.toFixed(4)}/{selectedSubRecipe.unit}
+                        {costPerKgCruSemPerda > 0 && currentPerdaPct > 0 && (
+                          <span className="block text-[9px] text-slate-500 dark:text-slate-400">
+                            (Cru sem perda: R$ {costPerKgCruSemPerda.toFixed(2)}/kg)
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
                 </div>
-                <div className="text-xl font-extrabold font-mono text-amber-700 dark:text-amber-400 mt-0.5">
-                  R${' '}
-                  {(selectedSubRecipe.unit === 'g' || selectedSubRecipe.unit === 'ml'
-                    ? selectedSubRecipe.costPerUnit * 1000
-                    : selectedSubRecipe.costPerUnit
-                  ).toFixed(2)}
-                  <span className="text-xs font-normal text-amber-600 dark:text-amber-300">
-                    /{selectedSubRecipe.unit === 'g' ? 'kg' : selectedSubRecipe.unit}
-                  </span>
-                </div>
-                <div className="text-[10px] font-mono text-amber-600/80">
-                  (R$ {selectedSubRecipe.costPerUnit.toFixed(4)}/{selectedSubRecipe.unit})
-                </div>
-              </div>
-            </div>
+              );
+            })()}
 
             {/* Scrollable Ingredients Breakdown Table */}
             <div className="flex-1 overflow-y-auto py-4 space-y-3">
@@ -835,8 +1123,73 @@ export const SubRecipesView: React.FC<SubRecipesViewProps> = ({
               </button>
             </div>
 
+            {/* Ficha Técnica Selector */}
+            <div className="bg-slate-50 dark:bg-slate-800/80 p-3 rounded-xl border border-slate-200 dark:border-slate-700 my-3 space-y-2">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-xs">
+                <span className="font-bold text-slate-800 dark:text-slate-200">
+                  Ficha Técnica de Destino:
+                </span>
+                <span className="text-[11px] text-slate-500">
+                  {targetFicha === 'all' && 'Vincula nas 3 fichas técnicas (Geral)'}
+                  {targetFicha === 'delivery' && 'Apenas na Ficha Técnica Delivery'}
+                  {targetFicha === 'loja' && 'Apenas na Ficha Técnica Loja Padrão'}
+                  {targetFicha === 'express' && 'Apenas na Ficha Técnica Express'}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setTargetFicha('all')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 border transition cursor-pointer ${
+                    targetFicha === 'all'
+                      ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 border-transparent shadow-xs'
+                      : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:border-slate-400'
+                  }`}
+                >
+                  <Globe className="w-3.5 h-3.5 text-emerald-500" />
+                  <span>Todas Fichas</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTargetFicha('delivery')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 border transition cursor-pointer ${
+                    targetFicha === 'delivery'
+                      ? 'bg-red-600 text-white border-transparent shadow-xs'
+                      : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:border-red-400'
+                  }`}
+                >
+                  <Truck className="w-3.5 h-3.5 text-red-400" />
+                  <span>Delivery</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTargetFicha('loja')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 border transition cursor-pointer ${
+                    targetFicha === 'loja'
+                      ? 'bg-emerald-600 text-white border-transparent shadow-xs'
+                      : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:border-emerald-400'
+                  }`}
+                >
+                  <Store className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>Loja Padrão</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTargetFicha('express')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 border transition cursor-pointer ${
+                    targetFicha === 'express'
+                      ? 'bg-amber-500 text-slate-950 border-transparent shadow-xs'
+                      : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:border-amber-400'
+                  }`}
+                >
+                  <Zap className="w-3.5 h-3.5 text-amber-500" />
+                  <span>Express</span>
+                </button>
+              </div>
+            </div>
+
             {/* Config grams per product */}
-            <div className="p-3 bg-slate-50 dark:bg-slate-800/60 rounded-xl my-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+            <div className="p-3 bg-slate-50 dark:bg-slate-800/60 rounded-xl mb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
               <div>
                 <span className="font-bold text-slate-800 dark:text-slate-200">
                   Porção Padrão ao Vincular:
@@ -881,23 +1234,27 @@ export const SubRecipesView: React.FC<SubRecipesViewProps> = ({
                     p.category.toLowerCase().includes(productSearchTerm.toLowerCase())
                 )
                 .map((prod) => {
-                  const isLinked = prod.items.some(
+                  const nameNorm = selectedSubRecipe.name.toLowerCase().trim();
+                  const linkedItems = prod.items.filter(
                     (it) =>
-                      it.ingredientName.toLowerCase().trim() ===
-                      selectedSubRecipe.name.toLowerCase().trim()
+                      (it.ingredientId && it.ingredientId === selectedSubRecipe.id) ||
+                      it.ingredientName.toLowerCase().trim() === nameNorm
                   );
-                  const linkedItem = prod.items.find(
-                    (it) =>
-                      it.ingredientName.toLowerCase().trim() ===
-                      selectedSubRecipe.name.toLowerCase().trim()
-                  );
+
+                  const targetItem = linkedItems.find((it) => {
+                    const itChan = it.channel || 'all';
+                    return targetFicha === 'all' ? true : itChan === targetFicha || itChan === 'all';
+                  });
+                  const isLinkedToTarget = !!targetItem;
 
                   return (
                     <div
                       key={prod.id}
-                      className={`p-3 flex items-center justify-between transition ${
-                        isLinked
+                      className={`p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 transition ${
+                        isLinkedToTarget
                           ? 'bg-emerald-50/50 dark:bg-emerald-950/20'
+                          : linkedItems.length > 0
+                          ? 'bg-amber-50/30 dark:bg-amber-950/15'
                           : 'hover:bg-slate-50 dark:hover:bg-slate-800/30'
                       }`}
                     >
@@ -908,31 +1265,73 @@ export const SubRecipesView: React.FC<SubRecipesViewProps> = ({
                             ({prod.category})
                           </span>
                         </div>
-                        {isLinked && linkedItem && (
-                          <div className="text-[11px] font-mono text-emerald-600 dark:text-emerald-400 mt-0.5">
-                            Vinculado: {linkedItem.weight} {linkedItem.unit} (R${' '}
-                            {linkedItem.cost.toFixed(2)})
+
+                        {linkedItems.length > 0 ? (
+                          <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                            {linkedItems.map((it, itIdx) => {
+                              const itChan = it.channel || 'all';
+                              const label =
+                                itChan === 'delivery'
+                                  ? '🛵 Delivery'
+                                  : itChan === 'loja'
+                                  ? '🏪 Loja'
+                                  : itChan === 'express'
+                                  ? '⚡ Express'
+                                  : '🌐 Todas';
+                              return (
+                                <span
+                                  key={itIdx}
+                                  className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300"
+                                >
+                                  {label}: {it.weight}{it.unit} (R$ {it.cost.toFixed(2)})
+                                </span>
+                              );
+                            })}
+                          </div>
+                        ) : (
+                          <div className="text-[11px] text-slate-400 mt-0.5">
+                            Não vinculado
                           </div>
                         )}
                       </div>
 
                       <button
                         onClick={() => handleToggleProductLink(prod)}
-                        className={`px-3 py-1 text-xs font-bold rounded-lg border transition cursor-pointer flex items-center gap-1.5 ${
-                          isLinked
+                        className={`px-3 py-1 text-xs font-bold rounded-lg border transition cursor-pointer flex items-center gap-1.5 shrink-0 ${
+                          isLinkedToTarget
                             ? 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-300 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800'
                             : 'bg-emerald-600 hover:bg-emerald-500 text-white border-transparent shadow-xs'
                         }`}
                       >
-                        {isLinked ? (
+                        {isLinkedToTarget ? (
                           <>
                             <Unlink className="w-3.5 h-3.5" />
-                            <span>Desvincular</span>
+                            <span>
+                              Desvincular (
+                              {targetFicha === 'all'
+                                ? 'Todas'
+                                : targetFicha === 'delivery'
+                                ? 'Delivery'
+                                : targetFicha === 'loja'
+                                ? 'Loja'
+                                : 'Express'}
+                              )
+                            </span>
                           </>
                         ) : (
                           <>
                             <LinkIcon className="w-3.5 h-3.5" />
-                            <span>Vincular (+{linkingGrams} {selectedSubRecipe.unit})</span>
+                            <span>
+                              + Vincular (
+                              {targetFicha === 'all'
+                                ? 'Todas Fichas'
+                                : targetFicha === 'delivery'
+                                ? 'Delivery'
+                                : targetFicha === 'loja'
+                                ? 'Loja'
+                                : 'Express'}
+                              )
+                            </span>
                           </>
                         )}
                       </button>
@@ -993,26 +1392,82 @@ export const SubRecipesView: React.FC<SubRecipesViewProps> = ({
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                    Rendimento Final
+                    Unidade de Medida
                   </label>
-                  <div className="flex items-center gap-1">
+                  <select
+                    value={newSubUnit}
+                    onChange={(e) => setNewSubUnit(e.target.value)}
+                    className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg cursor-pointer"
+                  >
+                    <option value="g">Gramas (g)</option>
+                    <option value="ml">Mililitros (ml)</option>
+                    <option value="un">Unidade (un)</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* Balanço de peso inicial e perdas */}
+              <div className="p-3 bg-slate-50 dark:bg-slate-800/60 rounded-xl border border-slate-200 dark:border-slate-700/60 space-y-3">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  Estimativa de Perda de Peso no Preparo
+                </div>
+
+                <div className="grid grid-cols-3 gap-2">
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-600 dark:text-slate-400 mb-0.5">
+                      Peso Cru Inicial
+                    </label>
+                    <input
+                      type="number"
+                      step="1"
+                      required
+                      value={newSubPesoBruto}
+                      onChange={(e) => {
+                        const val = parseFloat(e.target.value) || 0;
+                        setNewSubPesoBruto(val);
+                        setNewSubRendimento(Math.max(1, val - newSubPerdaGrama));
+                      }}
+                      className="w-full px-2 py-1 text-xs font-mono font-bold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg"
+                    />
+                    <span className="text-[9px] text-slate-400">Ex: 2000g</span>
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-bold text-rose-600 dark:text-rose-400 mb-0.5">
+                      Perda Preparo
+                    </label>
+                    <input
+                      type="number"
+                      step="1"
+                      required
+                      value={newSubPerdaGrama}
+                      onChange={(e) => {
+                        const val = parseFloat(e.target.value) || 0;
+                        setNewSubPerdaGrama(val);
+                        setNewSubRendimento(Math.max(1, newSubPesoBruto - val));
+                      }}
+                      className="w-full px-2 py-1 text-xs font-mono font-bold bg-white dark:bg-slate-900 border border-rose-300 dark:border-rose-800 rounded-lg text-rose-600 dark:text-rose-400"
+                    />
+                    <span className="text-[9px] text-rose-500">Ex: 600g (30%)</span>
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-bold text-emerald-600 dark:text-emerald-400 mb-0.5">
+                      Rendimento Pronto
+                    </label>
                     <input
                       type="number"
                       step="1"
                       required
                       value={newSubRendimento}
-                      onChange={(e) => setNewSubRendimento(parseFloat(e.target.value) || 1)}
-                      className="w-full px-3 py-2 text-sm font-mono bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                      onChange={(e) => {
+                        const val = parseFloat(e.target.value) || 1;
+                        setNewSubRendimento(val);
+                        setNewSubPerdaGrama(Math.max(0, newSubPesoBruto - val));
+                      }}
+                      className="w-full px-2 py-1 text-xs font-mono font-bold bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-800 rounded-lg text-emerald-600 dark:text-emerald-400"
                     />
-                    <select
-                      value={newSubUnit}
-                      onChange={(e) => setNewSubUnit(e.target.value)}
-                      className="px-2 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
-                    >
-                      <option value="g">g</option>
-                      <option value="ml">ml</option>
-                      <option value="un">un</option>
-                    </select>
+                    <span className="text-[9px] text-emerald-600">Ex: 1400g</span>
                   </div>
                 </div>
               </div>

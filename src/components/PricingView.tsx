@@ -13,6 +13,7 @@ import {
   Sparkles,
   Percent,
   X,
+  Zap,
 } from 'lucide-react';
 
 interface PricingViewProps {
@@ -43,8 +44,8 @@ export const PricingView: React.FC<PricingViewProps> = ({
   onDeleteProduct,
   canEdit,
 }) => {
-  // 2 sub-tabs: Loja Física vs Delivery (iFood)
-  const [activeChannel, setActiveChannel] = useState<'store' | 'delivery'>('delivery');
+  // 3 sub-tabs: Delivery (iFood), Loja Física e Express
+  const [activeChannel, setActiveChannel] = useState<'store' | 'delivery' | 'express'>('delivery');
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedClassification, setSelectedClassification] = useState<string>('all');
 
@@ -100,6 +101,17 @@ export const PricingView: React.FC<PricingViewProps> = ({
   // Filter products
   const filteredProducts = useMemo(() => {
     return products.filter((p) => {
+      if (activeChannel === 'express') {
+        const isExpress =
+          p.classification === 'Crepe Midi' ||
+          p.classification === 'Crepe Midi Doce' ||
+          p.classification === 'Wraps' ||
+          p.classification === 'Menu Café' ||
+          p.name.toLowerCase().includes('express') ||
+          p.name.toLowerCase().includes('midi');
+        if (!isExpress) return false;
+      }
+
       const matchSearch =
         p.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
         p.category.toLowerCase().includes(searchTerm.toLowerCase());
@@ -107,7 +119,7 @@ export const PricingView: React.FC<PricingViewProps> = ({
         selectedClassification === 'all' || p.classification === selectedClassification;
       return matchSearch && matchClass;
     });
-  }, [products, searchTerm, selectedClassification]);
+  }, [products, searchTerm, selectedClassification, activeChannel]);
 
   // Handle direct table price change in input
   const handleTablePriceChange = (productId: string, newPrice: number) => {
@@ -191,10 +203,10 @@ export const PricingView: React.FC<PricingViewProps> = ({
       {/* Channel Switcher Tabs (2 Abas: Loja Física vs Delivery iFood) & Global Markup */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         {/* Left Sub-tabs */}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={() => setActiveChannel('delivery')}
-            className={`flex items-center gap-2 px-5 py-2.5 text-xs font-bold rounded-xl transition cursor-pointer ${
+            className={`flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl transition cursor-pointer ${
               activeChannel === 'delivery'
                 ? 'bg-red-600 text-white shadow-md shadow-red-600/20'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -206,7 +218,7 @@ export const PricingView: React.FC<PricingViewProps> = ({
 
           <button
             onClick={() => setActiveChannel('store')}
-            className={`flex items-center gap-2 px-5 py-2.5 text-xs font-bold rounded-xl transition cursor-pointer ${
+            className={`flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl transition cursor-pointer ${
               activeChannel === 'store'
                 ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/20'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -214,6 +226,18 @@ export const PricingView: React.FC<PricingViewProps> = ({
           >
             <Store className="w-4 h-4" />
             <span>Precificação Loja Física</span>
+          </button>
+
+          <button
+            onClick={() => setActiveChannel('express')}
+            className={`flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl transition cursor-pointer ${
+              activeChannel === 'express'
+                ? 'bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            <Zap className="w-4 h-4" />
+            <span>Precificação Express</span>
           </button>
         </div>
 

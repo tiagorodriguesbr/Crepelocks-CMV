@@ -260,6 +260,23 @@ export default function App() {
     });
   };
 
+  const handleBatchUpdateProducts = (updatedProducts: Product[]) => {
+    updateStateAndPersist((s) => {
+      const updateMap = new Map(updatedProducts.map((p) => [p.id, p]));
+      return {
+        ...s,
+        products: s.products.map((p) => updateMap.get(p.id) || p),
+      };
+    });
+    addAuditEntry(
+      'FICHA_EDITADA',
+      'Produto',
+      'Vinculação em lote',
+      `${updatedProducts.length} produtos atualizados com insumos da Base de Custos`
+    );
+    showToast(`${updatedProducts.length} produtos atualizados com sucesso!`);
+  };
+
   const handleAddProduct = (newProd: Product) => {
     updateStateAndPersist((s) => ({
       ...s,
@@ -396,16 +413,29 @@ export default function App() {
       ...s,
       users: [...s.users, created],
     }));
+    addAuditEntry(
+      'USUARIO_CRIADO' as any,
+      'Usuário' as any,
+      created.name,
+      `Novo usuário cadastrado (${created.email} - ${created.role})`
+    );
     showToast(`Usuário "${created.name}" cadastrado.`);
   };
 
   const handleUpdateUser = (id: string, updates: Partial<SystemUser>) => {
+    const targetUser = appState.users.find((u) => u.id === id);
     updateStateAndPersist((s) => ({
       ...s,
       users: s.users.map((u) => (u.id === id ? { ...u, ...updates } : u)),
       currentUser: s.currentUser?.id === id ? { ...s.currentUser, ...updates } : s.currentUser,
     }));
-    showToast('Usuário atualizado.');
+    addAuditEntry(
+      'USUARIO_ALTERADO' as any,
+      'Usuário' as any,
+      updates.name || targetUser?.name || id,
+      `Dados atualizados (E-mail: ${updates.email || targetUser?.email || '-'}, Papel: ${updates.role || targetUser?.role || '-'})`
+    );
+    showToast(`Usuário "${updates.name || targetUser?.name || 'Usuário'}" atualizado.`);
   };
 
   const handleDeleteUser = (id: string) => {
@@ -598,6 +628,9 @@ export default function App() {
           {currentTab === 'ingredients' && (
             <IngredientsView
               ingredients={appState.ingredients}
+              products={appState.products}
+              onUpdateProduct={handleUpdateProduct}
+              onBatchUpdateProducts={handleBatchUpdateProducts}
               onUpdateIngredient={handleUpdateIngredient}
               onAddIngredient={handleAddIngredient}
               onDeleteIngredient={handleDeleteIngredient}

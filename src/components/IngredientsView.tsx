@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { Ingredient } from '../data/initialData';
+import { Ingredient, Product, RecipeItem } from '../data/initialData';
 import {
   Search,
   Plus,
@@ -9,10 +9,19 @@ import {
   Filter,
   Wheat,
   X,
+  Link as LinkIcon,
+  Unlink,
+  Zap,
+  Truck,
+  Store,
+  Globe,
 } from 'lucide-react';
 
 interface IngredientsViewProps {
   ingredients: Ingredient[];
+  products?: Product[];
+  onUpdateProduct?: (product: Product) => void;
+  onBatchUpdateProducts?: (products: Product[]) => void;
   onUpdateIngredient: (id: string, updates: Partial<Ingredient>) => void;
   onAddIngredient: (ingredient: Omit<Ingredient, 'id'>) => void;
   onDeleteIngredient: (id: string) => void;
@@ -21,6 +30,9 @@ interface IngredientsViewProps {
 
 export const IngredientsView: React.FC<IngredientsViewProps> = ({
   ingredients,
+  products = [],
+  onUpdateProduct,
+  onBatchUpdateProducts,
   onUpdateIngredient,
   onAddIngredient,
   onDeleteIngredient,
@@ -36,6 +48,15 @@ export const IngredientsView: React.FC<IngredientsViewProps> = ({
 
   // Modal states
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+
+  // Insumo bulk linking modal state
+  const [linkingIngredient, setLinkingIngredient] = useState<Ingredient | null>(null);
+  const [targetFicha, setTargetFicha] = useState<'all' | 'delivery' | 'loja' | 'express'>('all');
+  const [onlyExpressInModal, setOnlyExpressInModal] = useState<boolean>(false);
+  const [linkingWeight, setLinkingWeight] = useState<number>(50);
+  const [linkingUnit, setLinkingUnit] = useState<string>('g');
+  const [productSearch, setProductSearch] = useState<string>('');
+  const [productClassificationFilter, setProductClassificationFilter] = useState<string>('todos');
 
   // New ingredient form state
   const [newForm, setNewForm] = useState<Omit<Ingredient, 'id'>>({
@@ -61,6 +82,198 @@ export const IngredientsView: React.FC<IngredientsViewProps> = ({
       return matchesSearch && matchesCategory;
     });
   }, [ingredients, searchTerm, selectedCategory]);
+
+  // Bulk linking helpers
+  const getLinkedProductsCount = (ing: Ingredient, ficha?: 'all' | 'delivery' | 'loja' | 'express') => {
+    if (!products) return 0;
+    const ingNameNorm = ing.name.toLowerCase().trim();
+    return products.filter((p) =>
+      p.items.some((it) => {
+        const matchesName =
+          (it.ingredientId && it.ingredientId === ing.id) ||
+          it.ingredientName.toLowerCase().trim() === ingNameNorm;
+        if (!matchesName) return false;
+        if (!ficha || ficha === 'all') return true;
+        const itChan = it.channel || 'all';
+        return itChan === 'all' || itChan === ficha;
+      })
+    ).length;
+  };
+
+  const productClassifications = useMemo(() => {
+    if (!products) return [];
+    const set = new Set(products.map((p) => p.classification || p.category));
+    return Array.from(set).sort();
+  }, [products]);
+
+  const modalFilteredProducts = useMemo(() => {
+    if (!products) return [];
+    return products.filter((p) => {
+      if (onlyExpressInModal) {
+        const isExpress =
+          p.classification === 'Crepe Midi' ||
+          p.classification === 'Crepe Midi Doce' ||
+          p.classification === 'Wraps' ||
+          p.classification === 'Menu Café' ||
+          p.name.toLowerCase().includes('express') ||
+          p.name.toLowerCase().includes('midi');
+        if (!isExpress) return false;
+      }
+
+      const matchSearch =
+        p.name.toLowerCase().includes(productSearch.toLowerCase()) ||
+        p.category.toLowerCase().includes(productSearch.toLowerCase());
+      const matchClass =
+        productClassificationFilter === 'todos' ||
+        p.classification === productClassificationFilter ||
+        p.category === productClassificationFilter;
+      return matchSearch && matchClass;
+    });
+  }, [products, productSearch, productClassificationFilter, onlyExpressInModal]);
+
+  const handleToggleLink = (product: Product, specificFicha?: 'all' | 'delivery' | 'loja' | 'express') => {
+    if (!linkingIngredient || !onUpdateProduct || !canEdit) return;
+    const ingNameNorm = linkingIngredient.name.toLowerCase().trim();
+    const fichaToUse = specificFicha || targetFicha;
+
+    const existingIndex = product.items.findIndex((it) => {
+      const matchesName =
+        (it.ingredientId && it.ingredientId === linkingIngredient.id) ||
+        it.ingredientName.toLowerCase().trim() === ingNameNorm;
+      if (!matchesName) return false;
+      const itChan = it.channel || 'all';
+      return fichaToUse === 'all' ? true : itChan === fichaToUse || itChan === 'all';
+    });
+
+    if (existingIndex >= 0) {
+      const nextItems = product.items.filter((_, idx) => idx !== existingIndex);
+      onUpdateProduct({ ...product, items: nextItems });
+    } else {
+      const unitCost = linkingIngredient.cost;
+      const computedCost = Number((unitCost * linkingWeight).toFixed(4));
+      const newItem: RecipeItem = {
+        ingredientId: linkingIngredient.id,
+        ingredientName: linkingIngredient.name,
+        weight: linkingWeight,
+        unit: linkingUnit,
+        cost: computedCost,
+        channel: fichaToUse,
+      };
+      onUpdateProduct({ ...product, items: [...product.items, newItem] });
+    }
+  };
+
+  const handleUpdateLinkWeight = (product: Product, specificFicha?: 'all' | 'delivery' | 'loja' | 'express') => {
+    if (!linkingIngredient || !onUpdateProduct || !canEdit) return;
+    const ingNameNorm = linkingIngredient.name.toLowerCase().trim();
+    const fichaToUse = specificFicha || targetFicha;
+    const unitCost = linkingIngredient.cost;
+    const computedCost = Number((unitCost * linkingWeight).toFixed(4));
+
+    const nextItems = product.items.map((it) => {
+      const matchesName =
+        (it.ingredientId && it.ingredientId === linkingIngredient.id) ||
+        it.ingredientName.toLowerCase().trim() === ingNameNorm;
+      const itChan = it.channel || 'all';
+      if (matchesName && (fichaToUse === 'all' || itChan === fichaToUse || itChan === 'all')) {
+        return {
+          ...it,
+          weight: linkingWeight,
+          unit: linkingUnit,
+          cost: computedCost,
+          channel: fichaToUse,
+        };
+      }
+      return it;
+    });
+
+    onUpdateProduct({ ...product, items: nextItems });
+  };
+
+  const handleBatchLinkAll = () => {
+    if (!linkingIngredient || !canEdit || modalFilteredProducts.length === 0)
+      return;
+    const ingNameNorm = linkingIngredient.name.toLowerCase().trim();
+    const unitCost = linkingIngredient.cost;
+    const computedCost = Number((unitCost * linkingWeight).toFixed(4));
+
+    const updatedProducts = modalFilteredProducts.map((p) => {
+      const existingIndex = p.items.findIndex((it) => {
+        const matchesName =
+          (it.ingredientId && it.ingredientId === linkingIngredient.id) ||
+          it.ingredientName.toLowerCase().trim() === ingNameNorm;
+        if (!matchesName) return false;
+        const itChan = it.channel || 'all';
+        return targetFicha === 'all' ? true : itChan === targetFicha || itChan === 'all';
+      });
+
+      if (existingIndex >= 0) {
+        const nextItems = [...p.items];
+        nextItems[existingIndex] = {
+          ...nextItems[existingIndex],
+          weight: linkingWeight,
+          unit: linkingUnit,
+          cost: computedCost,
+          channel: targetFicha,
+        };
+        return { ...p, items: nextItems };
+      } else {
+        const newItem: RecipeItem = {
+          ingredientId: linkingIngredient.id,
+          ingredientName: linkingIngredient.name,
+          weight: linkingWeight,
+          unit: linkingUnit,
+          cost: computedCost,
+          channel: targetFicha,
+        };
+        return { ...p, items: [...p.items, newItem] };
+      }
+    });
+
+    if (onBatchUpdateProducts) {
+      onBatchUpdateProducts(updatedProducts);
+    } else if (onUpdateProduct) {
+      updatedProducts.forEach((p) => onUpdateProduct(p));
+    }
+  };
+
+  const handleBatchUnlinkAll = () => {
+    if (!linkingIngredient || !canEdit || modalFilteredProducts.length === 0)
+      return;
+    const ingNameNorm = linkingIngredient.name.toLowerCase().trim();
+
+    const updatedProducts = modalFilteredProducts
+      .filter((p) =>
+        p.items.some((it) => {
+          const matchesName =
+            (it.ingredientId && it.ingredientId === linkingIngredient.id) ||
+            it.ingredientName.toLowerCase().trim() === ingNameNorm;
+          if (!matchesName) return false;
+          const itChan = it.channel || 'all';
+          return targetFicha === 'all' ? true : itChan === targetFicha || itChan === 'all';
+        })
+      )
+      .map((p) => {
+        const nextItems = p.items.filter((it) => {
+          const matchesName =
+            (it.ingredientId && it.ingredientId === linkingIngredient.id) ||
+            it.ingredientName.toLowerCase().trim() === ingNameNorm;
+          if (!matchesName) return true;
+          const itChan = it.channel || 'all';
+          const shouldRemove = targetFicha === 'all' ? true : itChan === targetFicha || itChan === 'all';
+          return !shouldRemove;
+        });
+        return { ...p, items: nextItems };
+      });
+
+    if (updatedProducts.length > 0) {
+      if (onBatchUpdateProducts) {
+        onBatchUpdateProducts(updatedProducts);
+      } else if (onUpdateProduct) {
+        updatedProducts.forEach((p) => onUpdateProduct(p));
+      }
+    }
+  };
 
   const handlePriceChange = (id: string, unit: string, newPrice: number) => {
     const isPerUnit = unit === 'un';
@@ -177,14 +390,15 @@ export const IngredientsView: React.FC<IngredientsViewProps> = ({
                 <th className="py-3.5 px-3">Categoria</th>
                 <th className="py-3.5 px-3 text-center">Unidade</th>
                 <th className="py-3.5 px-3 text-right">Preço Custo por Kg / Un (R$)</th>
-                <th className="py-3.5 px-3 text-right">Custo Efetivo / Grama</th>
+                <th className="py-3.5 px-3 text-right">Custo / Grama</th>
+                <th className="py-3.5 px-4 text-center">Produtos Vinculados</th>
                 <th className="py-3.5 px-4 text-center w-20">Excluir</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-normal">
               {filteredIngredients.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-12 text-center text-slate-400">
+                  <td colSpan={7} className="py-12 text-center text-slate-400">
                     Nenhum insumo encontrado com os filtros atuais.
                   </td>
                 </tr>
@@ -279,6 +493,25 @@ export const IngredientsView: React.FC<IngredientsViewProps> = ({
                       {/* Cost per Gram */}
                       <td className="py-3.5 px-3 text-right font-mono text-xs text-slate-500 tabular-nums">
                         R$ {ing.cost.toFixed(4)}/{ing.unit === 'kg' ? 'g' : ing.unit === 'l' ? 'ml' : 'un'}
+                      </td>
+
+                      {/* Produtos Vinculados & Ação de Vinculação */}
+                      <td className="py-3.5 px-4 text-center">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setLinkingIngredient(ing);
+                            setLinkingWeight(ing.unit === 'un' ? 1 : 50);
+                            setLinkingUnit(ing.unit === 'kg' ? 'g' : ing.unit === 'l' ? 'ml' : 'un');
+                            setProductSearch('');
+                            setProductClassificationFilter('todos');
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-950/70 border border-emerald-300 dark:border-emerald-800 transition cursor-pointer"
+                          title="Vincular este insumo a múltiplos crepes de uma só vez"
+                        >
+                          <LinkIcon className="w-3.5 h-3.5" />
+                          <span>Vincular a Produtos ({getLinkedProductsCount(ing)})</span>
+                        </button>
                       </td>
 
                       {/* Actions: Delete */}
@@ -411,6 +644,403 @@ export const IngredientsView: React.FC<IngredientsViewProps> = ({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Vincular Insumo a Múltiplos Produtos */}
+      {linkingIngredient && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-3xl w-full max-h-[90vh] flex flex-col p-6 shadow-2xl">
+            {/* Header */}
+            <div className="flex items-center justify-between pb-4 border-b border-slate-200 dark:border-slate-800">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                  <Wheat className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-base font-extrabold text-slate-900 dark:text-slate-100">
+                      Vincular Insumo: {linkingIngredient.name}
+                    </h3>
+                    <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 font-medium">
+                      {linkingIngredient.category}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Preço Base: <strong>R$ {(linkingIngredient.costPerKg || linkingIngredient.cost * 1000).toFixed(2)}</strong>/{linkingIngredient.unit} (R$ {linkingIngredient.cost.toFixed(4)}/g)
+                  </p>
+                </div>
+              </div>
+
+              <button
+                onClick={() => setLinkingIngredient(null)}
+                className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Config & Filters Toolbar */}
+            <div className="py-4 space-y-3.5 border-b border-slate-200 dark:border-slate-800">
+              {/* Escolha da Ficha Técnica de Destino */}
+              <div className="bg-slate-50 dark:bg-slate-800/80 p-3 rounded-xl border border-slate-200 dark:border-slate-700 space-y-2">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                  <span className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+                    <span>Escolher Ficha Técnica de Destino:</span>
+                  </span>
+                  <span className="text-[11px] text-slate-500 font-medium">
+                    {targetFicha === 'all' && '● Vincula em todas as 3 fichas técnicas (Geral)'}
+                    {targetFicha === 'delivery' && '● Vincula exclusivamente na Ficha Técnica Delivery (iFood)'}
+                    {targetFicha === 'loja' && '● Vincula exclusivamente na Ficha Técnica Loja Padrão (Salão/Balcão)'}
+                    {targetFicha === 'express' && '● Vincula exclusivamente na Ficha Técnica Express'}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTargetFicha('all');
+                      setOnlyExpressInModal(false);
+                    }}
+                    className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-2 border transition cursor-pointer ${
+                      targetFicha === 'all'
+                        ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 border-transparent shadow-xs'
+                        : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:border-slate-400'
+                    }`}
+                  >
+                    <Globe className="w-4 h-4 text-emerald-500" />
+                    <span>Todas as Fichas</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTargetFicha('delivery');
+                      setOnlyExpressInModal(false);
+                    }}
+                    className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-2 border transition cursor-pointer ${
+                      targetFicha === 'delivery'
+                        ? 'bg-red-600 text-white border-transparent shadow-xs'
+                        : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:border-red-400'
+                    }`}
+                  >
+                    <Truck className="w-4 h-4 text-red-400" />
+                    <span>Ficha Delivery</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTargetFicha('loja');
+                      setOnlyExpressInModal(false);
+                    }}
+                    className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-2 border transition cursor-pointer ${
+                      targetFicha === 'loja'
+                        ? 'bg-emerald-600 text-white border-transparent shadow-xs'
+                        : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:border-emerald-400'
+                    }`}
+                  >
+                    <Store className="w-4 h-4 text-emerald-400" />
+                    <span>Loja Padrão</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTargetFicha('express');
+                      setOnlyExpressInModal(true);
+                    }}
+                    className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-2 border transition cursor-pointer ${
+                      targetFicha === 'express'
+                        ? 'bg-amber-500 text-slate-950 border-transparent shadow-xs'
+                        : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:border-amber-400'
+                    }`}
+                  >
+                    <Zap className="w-4 h-4 text-amber-500" />
+                    <span>Ficha Express</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+                {/* 1. Quantidade padrão por crepe */}
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    Quantidade por Crepe:
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="number"
+                      step={linkingUnit === 'un' ? '1' : '5'}
+                      min="1"
+                      value={linkingWeight}
+                      onChange={(e) => setLinkingWeight(parseFloat(e.target.value) || 1)}
+                      className="w-full px-3 py-1.5 text-sm font-bold font-mono bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                    />
+                    <select
+                      value={linkingUnit}
+                      onChange={(e) => setLinkingUnit(e.target.value)}
+                      className="px-2.5 py-1.5 text-xs font-bold bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-700 dark:text-slate-300 cursor-pointer"
+                    >
+                      <option value="g">g</option>
+                      <option value="ml">ml</option>
+                      <option value="un">un</option>
+                    </select>
+                  </div>
+                  <div className="text-[10px] text-emerald-600 dark:text-emerald-400 mt-1 font-mono font-semibold">
+                    Custo no produto: R$ {(linkingIngredient.cost * linkingWeight).toFixed(2)}
+                  </div>
+                </div>
+
+                {/* 2. Busca por nome do crepe */}
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    Buscar Crepes:
+                  </label>
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                    <input
+                      type="text"
+                      placeholder="Ex: Frango, Calabresa, Doce..."
+                      value={productSearch}
+                      onChange={(e) => setProductSearch(e.target.value)}
+                      className="w-full pl-8 pr-2.5 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                    />
+                  </div>
+                </div>
+
+                {/* 3. Filtro por Categoria */}
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    Filtrar Categoria:
+                  </label>
+                  <select
+                    value={productClassificationFilter}
+                    onChange={(e) => setProductClassificationFilter(e.target.value)}
+                    className="w-full px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-700 dark:text-slate-300 cursor-pointer"
+                  >
+                    <option value="todos">Todas as Categorias ({products.length})</option>
+                    {productClassifications.map((cl) => (
+                      <option key={cl} value={cl}>
+                        {cl}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {/* Botões de Ação em Lote */}
+              {canEdit && (
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 bg-slate-50 dark:bg-slate-800/40 p-2.5 rounded-xl border border-slate-200 dark:border-slate-700/60">
+                  <div className="flex items-center gap-3">
+                    <span className="text-xs font-semibold text-slate-600 dark:text-slate-400">
+                      Exibindo <strong>{modalFilteredProducts.length}</strong> produtos
+                    </span>
+                    <label className="inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-400 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={onlyExpressInModal}
+                        onChange={(e) => setOnlyExpressInModal(e.target.checked)}
+                        className="rounded text-amber-500 focus:ring-amber-400"
+                      />
+                      <span>Apenas produtos Express</span>
+                    </label>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleBatchLinkAll}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white transition shadow-xs cursor-pointer"
+                      title={`Adiciona ${linkingWeight}${linkingUnit} deste insumo a todos os ${modalFilteredProducts.length} crepes listados na ficha selecionada`}
+                    >
+                      <Zap className="w-3.5 h-3.5" />
+                      <span>
+                        Vincular Todos Filtrados na{' '}
+                        {targetFicha === 'all'
+                          ? 'Todas Fichas'
+                          : targetFicha === 'delivery'
+                          ? 'Ficha Delivery'
+                          : targetFicha === 'loja'
+                          ? 'Ficha Loja'
+                          : 'Ficha Express'}{' '}
+                        ({linkingWeight}{linkingUnit})
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleBatchUnlinkAll}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-200 hover:bg-rose-100 text-slate-700 hover:text-rose-700 dark:bg-slate-700 dark:text-slate-300 dark:hover:bg-rose-950/40 dark:hover:text-rose-300 transition cursor-pointer"
+                      title="Remove este insumo de todos os produtos filtrados na ficha selecionada"
+                    >
+                      <Unlink className="w-3.5 h-3.5" />
+                      <span>Desvincular Filtrados</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Lista Rolável de Produtos */}
+            <div className="flex-1 overflow-y-auto py-3 space-y-2 pr-1">
+              {modalFilteredProducts.length === 0 ? (
+                <div className="py-12 text-center text-slate-400 text-xs">
+                  Nenhum crepe encontrado com os filtros selecionados.
+                </div>
+              ) : (
+                modalFilteredProducts.map((prod) => {
+                  const ingNorm = linkingIngredient.name.toLowerCase().trim();
+                  const linkedItems = prod.items.filter(
+                    (it) =>
+                      (it.ingredientId && it.ingredientId === linkingIngredient.id) ||
+                      it.ingredientName.toLowerCase().trim() === ingNorm
+                  );
+
+                  // Check if linked to the active target ficha
+                  const targetLinkedItem = linkedItems.find((it) => {
+                    const itChan = it.channel || 'all';
+                    return targetFicha === 'all' ? true : itChan === targetFicha || itChan === 'all';
+                  });
+                  const isLinkedToTarget = !!targetLinkedItem;
+
+                  return (
+                    <div
+                      key={prod.id}
+                      className={`p-3 rounded-xl border transition flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                        isLinkedToTarget
+                          ? 'bg-emerald-50/60 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-800/60'
+                          : linkedItems.length > 0
+                          ? 'bg-amber-50/40 dark:bg-amber-950/20 border-amber-200 dark:border-amber-900/40'
+                          : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                          <span>{prod.name}</span>
+                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 uppercase">
+                            {prod.classification} • {prod.category}
+                          </span>
+                        </div>
+
+                        {/* Badges de Fichas onde este insumo já está presente */}
+                        {linkedItems.length > 0 ? (
+                          <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                            <span className="text-[10px] text-slate-500 font-medium">Fichas com este insumo:</span>
+                            {linkedItems.map((item, itIdx) => {
+                              const itChan = item.channel || 'all';
+                              const badgeColor =
+                                itChan === 'delivery'
+                                  ? 'bg-red-100 text-red-800 dark:bg-red-950/60 dark:text-red-300'
+                                  : itChan === 'loja'
+                                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                  : itChan === 'express'
+                                  ? 'bg-amber-100 text-amber-900 dark:bg-amber-950/60 dark:text-amber-300'
+                                  : 'bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-200';
+
+                              const badgeLabel =
+                                itChan === 'delivery'
+                                  ? '🛵 Delivery'
+                                  : itChan === 'loja'
+                                  ? '🏪 Loja Padrão'
+                                  : itChan === 'express'
+                                  ? '⚡ Express'
+                                  : '🌐 Todas as Fichas';
+
+                              return (
+                                <span
+                                  key={itIdx}
+                                  className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full ${badgeColor}`}
+                                >
+                                  <span>{badgeLabel}:</span>
+                                  <span>{item.weight}{item.unit}</span>
+                                  <span className="opacity-70">(R$ {item.cost.toFixed(2)})</span>
+                                </span>
+                              );
+                            })}
+
+                            {canEdit && isLinkedToTarget && targetLinkedItem.weight !== linkingWeight && (
+                              <button
+                                type="button"
+                                onClick={() => handleUpdateLinkWeight(prod)}
+                                className="text-[10px] font-bold text-amber-600 dark:text-amber-400 underline ml-1 cursor-pointer"
+                              >
+                                Atualizar p/ {linkingWeight}{linkingUnit}
+                              </button>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="text-[11px] text-slate-400 mt-0.5">
+                            Não possui este insumo em nenhuma ficha técnica
+                          </div>
+                        )}
+                      </div>
+
+                      {canEdit && (
+                        <div className="flex items-center gap-2 shrink-0">
+                          {isLinkedToTarget ? (
+                            <button
+                              type="button"
+                              onClick={() => handleToggleLink(prod)}
+                              className="px-3 py-1.5 text-xs font-bold rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-300 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800 transition cursor-pointer flex items-center gap-1.5"
+                            >
+                              <Unlink className="w-3.5 h-3.5" />
+                              <span>
+                                Desvincular{' '}
+                                {targetFicha === 'all'
+                                  ? '(Todas)'
+                                  : targetFicha === 'delivery'
+                                  ? '(Delivery)'
+                                  : targetFicha === 'loja'
+                                  ? '(Loja)'
+                                  : '(Express)'}
+                              </span>
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => handleToggleLink(prod)}
+                              className="px-3 py-1.5 text-xs font-bold rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white transition shadow-xs cursor-pointer flex items-center gap-1.5"
+                            >
+                              <LinkIcon className="w-3.5 h-3.5" />
+                              <span>
+                                + Vincular à{' '}
+                                {targetFicha === 'all'
+                                  ? 'Todas Fichas'
+                                  : targetFicha === 'delivery'
+                                  ? 'Delivery'
+                                  : targetFicha === 'loja'
+                                  ? 'Loja Padrão'
+                                  : 'Express'}{' '}
+                                ({linkingWeight}{linkingUnit})
+                              </span>
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            {/* Footer */}
+            <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between">
+              <span className="text-xs text-slate-500">
+                Total de crepes com este insumo:{' '}
+                <strong className="text-emerald-600 dark:text-emerald-400">
+                  {getLinkedProductsCount(linkingIngredient)}
+                </strong>
+              </span>
+              <button
+                type="button"
+                onClick={() => setLinkingIngredient(null)}
+                className="px-5 py-2 text-xs font-bold bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 rounded-xl cursor-pointer"
+              >
+                Concluir
+              </button>
+            </div>
           </div>
         </div>
       )}
