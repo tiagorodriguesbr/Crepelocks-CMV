@@ -27,6 +27,7 @@ interface SidebarProps {
   currentStoreId: string;
   onSelectStore: (storeId: string) => void;
   onAddStore?: (storeName: string) => void;
+  onOpenReplication?: () => void;
   isDarkMode: boolean;
   setIsDarkMode: (val: boolean) => void;
   isOnline: boolean;
@@ -46,6 +47,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   currentStoreId,
   onSelectStore,
   onAddStore,
+  onOpenReplication,
   isDarkMode,
   setIsDarkMode,
   isOnline,
@@ -202,15 +204,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                     Loja Ativa
                   </span>
-                  {canAddStore && (
-                    <button
-                      onClick={() => setIsAddingStoreModal(true)}
-                      className="text-[10px] font-bold text-amber-600 dark:text-amber-400 hover:underline flex items-center gap-0.5 cursor-pointer"
-                      title="Criar nova loja (replica toda a base de dados)"
-                    >
-                      + Nova Loja
-                    </button>
-                  )}
+                  <div className="flex items-center gap-2">
+                    {onOpenReplication && (
+                      <button
+                        onClick={onOpenReplication}
+                        className="text-[10px] font-bold text-slate-500 hover:text-amber-600 dark:hover:text-amber-400 hover:underline cursor-pointer"
+                        title="Replicar dados para outra loja"
+                      >
+                        Replicar
+                      </button>
+                    )}
+                    {canAddStore && (
+                      <button
+                        onClick={() => setIsAddingStoreModal(true)}
+                        className="text-[10px] font-bold text-amber-600 dark:text-amber-400 hover:underline flex items-center gap-0.5 cursor-pointer"
+                        title="Criar nova loja (replica toda a base de dados)"
+                      >
+                        + Nova Loja
+                      </button>
+                    )}
+                  </div>
                 </div>
                 {userAllowedStores.length <= 1 ? (
                   <div className="px-2 py-1.5 text-xs font-bold bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100">

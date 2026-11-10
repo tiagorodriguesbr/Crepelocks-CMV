@@ -204,6 +204,24 @@ export function calculateStoreMarkup(
   };
 }
 
+export const DEFAULT_CATEGORIES: string[] = [
+  'Crepe Mega',
+  'Crepe Midi',
+  'Crepe Mega Doce',
+  'Crepe Midi Doce',
+  'Sobremesas',
+  'Panquecas',
+  'Saladas mega',
+  'Saladas midi',
+  'Wraps',
+  'Tapiocas',
+  'Classicos Mega em Dobro',
+  'Classicos midi em Dobro',
+  'Combos com Sobremesa',
+  'Combos com Salada',
+  'Bebidas',
+];
+
 export interface StoreData {
   id: string;
   name: string;
@@ -211,6 +229,7 @@ export interface StoreData {
   products: Product[];
   subRecipes: SubRecipe[];
   markupConfig: MarkupConfig;
+  categories?: string[];
 }
 
 export const INITIAL_STORES: { id: string; name: string }[] = [
@@ -237,6 +256,7 @@ export interface AppState {
   products: Product[];
   subRecipes: SubRecipe[];
   markupConfig: MarkupConfig;
+  categories: string[];
   // Global auth & audit
   users: SystemUser[];
   currentUser: SystemUser | null;
@@ -273,6 +293,7 @@ export function loadInitialState(): AppState {
       products: INITIAL_PRODUCTS,
       subRecipes: INITIAL_SUB_RECIPES,
       markupConfig: DEFAULT_MARKUP_CONFIG,
+      categories: DEFAULT_CATEGORIES,
     };
 
     stores = {};
@@ -284,17 +305,27 @@ export function loadInitialState(): AppState {
         products: JSON.parse(JSON.stringify(defaultData.products)),
         subRecipes: JSON.parse(JSON.stringify(defaultData.subRecipes)),
         markupConfig: JSON.parse(JSON.stringify(defaultData.markupConfig)),
+        categories: JSON.parse(JSON.stringify(defaultData.categories)),
       };
     }
     setLocal(STORAGE_KEYS.STORES_DATA, stores);
   } else {
-    // Ensure each store has default properties (e.g. cards, roundingRule)
+    // Ensure each store has default properties (e.g. cards, roundingRule, categories)
     for (const sId of Object.keys(stores)) {
       if (!stores[sId].markupConfig.cards) {
         stores[sId].markupConfig.cards = DEFAULT_MARKUP_CONFIG.cards;
       }
       if (!stores[sId].markupConfig.roundingRule) {
         stores[sId].markupConfig.roundingRule = DEFAULT_MARKUP_CONFIG.roundingRule;
+      }
+      if (!stores[sId].categories || stores[sId].categories.length === 0) {
+        // Collect existing classifications and categories from products
+        const catSet = new Set<string>(DEFAULT_CATEGORIES);
+        for (const p of stores[sId].products) {
+          if (p.classification) catSet.add(p.classification);
+          if (p.category) catSet.add(p.category);
+        }
+        stores[sId].categories = Array.from(catSet);
       }
     }
   }
@@ -304,6 +335,11 @@ export function loadInitialState(): AppState {
   const currentUser = getLocal<SystemUser | null>(STORAGE_KEYS.CURRENT_USER, INITIAL_USERS[0]);
   const auditLogs = getLocal<AuditLog[]>(STORAGE_KEYS.AUDIT_LOGS, INITIAL_AUDIT_LOGS);
 
+  // Collect active store categories ensuring default coverage
+  const activeCategories = activeStore.categories && activeStore.categories.length > 0
+    ? activeStore.categories
+    : DEFAULT_CATEGORIES;
+
   return {
     currentStoreId: activeStore.id,
     stores,
@@ -311,6 +347,7 @@ export function loadInitialState(): AppState {
     products: activeStore.products,
     subRecipes: activeStore.subRecipes,
     markupConfig: activeStore.markupConfig,
+    categories: activeCategories,
     users,
     currentUser,
     auditLogs,
@@ -330,6 +367,7 @@ export function saveStateToLocal(state: AppState) {
       products: state.products,
       subRecipes: state.subRecipes,
       markupConfig: state.markupConfig,
+      categories: state.categories,
     },
   };
 
@@ -338,6 +376,75 @@ export function saveStateToLocal(state: AppState) {
   setLocal(STORAGE_KEYS.USERS, state.users);
   setLocal(STORAGE_KEYS.CURRENT_USER, state.currentUser);
   setLocal(STORAGE_KEYS.AUDIT_LOGS, state.auditLogs);
+}
+
+export function replicateStoreData(
+  state: AppState,
+  sourceStoreId: string,
+  targetStoreId: string,
+  modules: {
+    products: boolean;
+    ingredients: boolean;
+    subRecipes: boolean;
+    markupConfig: boolean;
+    categories: boolean;
+  }
+): AppState {
+  const sourceStore = state.stores[sourceStoreId];
+  const targetStore = state.stores[targetStoreId];
+  if (!sourceStore || !targetStore) return state;
+
+  // Make sure source store data includes active state if source is currentStoreId
+  const effectiveSource = sourceStoreId === state.currentStoreId
+    ? {
+        ...sourceStore,
+        products: state.products,
+        ingredients: state.ingredients,
+        subRecipes: state.subRecipes,
+        markupConfig: state.markupConfig,
+        categories: state.categories,
+      }
+    : sourceStore;
+
+  const updatedTargetStore: StoreData = {
+    ...targetStore,
+    products: modules.products ? JSON.parse(JSON.stringify(effectiveSource.products)) : targetStore.products,
+    ingredients: modules.ingredients ? JSON.parse(JSON.stringify(effectiveSource.ingredients)) : targetStore.ingredients,
+    subRecipes: modules.subRecipes ? JSON.parse(JSON.stringify(effectiveSource.subRecipes)) : targetStore.subRecipes,
+    markupConfig: modules.markupConfig ? JSON.parse(JSON.stringify(effectiveSource.markupConfig)) : targetStore.markupConfig,
+    categories: modules.categories ? JSON.parse(JSON.stringify(effectiveSource.categories || [])) : targetStore.categories,
+  };
+
+  const updatedStores = {
+    ...state.stores,
+    [targetStoreId]: updatedTargetStore,
+  };
+
+  const modulesList: string[] = [];
+  if (modules.products) modulesList.push('Fichas Técnicas & Produtos');
+  if (modules.ingredients) modulesList.push('Base de Insumos');
+  if (modules.subRecipes) modulesList.push('Sub-receitas');
+  if (modules.markupConfig) modulesList.push('Parâmetros de Markup');
+  if (modules.categories) modulesList.push('Categorias');
+
+  const auditEntry: AuditLog = {
+    id: 'log_' + Date.now(),
+    timestamp: new Date().toISOString(),
+    userEmail: state.currentUser?.email || 'admin@crepelocks.com.br',
+    action: 'REPLICAÇÃO_LOJA',
+    entityType: 'Loja',
+    entityName: `${effectiveSource.name} ➔ ${targetStore.name}`,
+    details: `Dados replicados: ${modulesList.join(', ')}`,
+  };
+
+  const nextState: AppState = {
+    ...state,
+    stores: updatedStores,
+    auditLogs: [auditEntry, ...state.auditLogs],
+  };
+
+  saveStateToLocal(nextState);
+  return nextState;
 }
 
 export async function syncStateToFirebase(state: AppState): Promise<boolean> {

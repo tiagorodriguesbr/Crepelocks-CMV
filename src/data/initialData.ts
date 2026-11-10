@@ -92,8 +92,19 @@ export interface AuditLog {
   id: string;
   timestamp: string;
   userEmail: string;
-  action: 'CUSTO_ALTERADO' | 'PRECO_ALTERADO' | 'FICHA_CRIADA' | 'FICHA_EDITADA' | 'REAJUSTE_LOTE' | 'TAXA_ALTERADA' | 'LOGIN' | 'USUARIO_ALTERADO' | 'USUARIO_CRIADO';
-  entityType: 'Ingrediente' | 'Produto' | 'Taxa' | 'Usuário' | 'Receita Base';
+  action:
+    | 'CUSTO_ALTERADO'
+    | 'PRECO_ALTERADO'
+    | 'FICHA_CRIADA'
+    | 'FICHA_EDITADA'
+    | 'REAJUSTE_LOTE'
+    | 'TAXA_ALTERADA'
+    | 'LOGIN'
+    | 'USUARIO_ALTERADO'
+    | 'USUARIO_CRIADO'
+    | 'LOJA_CRIADA'
+    | 'REPLICAÇÃO_LOJA';
+  entityType: 'Ingrediente' | 'Produto' | 'Taxa' | 'Usuário' | 'Receita Base' | 'Loja' | 'Categoria';
   entityName: string;
   details: string;
 }

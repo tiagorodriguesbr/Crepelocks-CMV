@@ -16,6 +16,7 @@ import {
   Store,
   Globe,
 } from 'lucide-react';
+import { ConfirmModal } from './ConfirmModal';
 
 interface IngredientsViewProps {
   ingredients: Ingredient[];
@@ -41,10 +42,26 @@ export const IngredientsView: React.FC<IngredientsViewProps> = ({
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('todos');
 
+  // Deletion state using ConfirmModal (no window.confirm)
+  const [ingToDelete, setIngToDelete] = useState<Ingredient | null>(null);
+
   // Inline name editing state
   const [editingNameId, setEditingNameId] = useState<string | null>(null);
   const [editNameVal, setEditNameVal] = useState<string>('');
   const [editCatVal, setEditCatVal] = useState<string>('');
+
+  // Draft price inputs for table and confirmation state
+  const [draftPrices, setDraftPrices] = useState<Record<string, number>>({});
+  const [genericConfirm, setGenericConfirm] = useState<{
+    isOpen: boolean;
+    title: string;
+    message: string;
+    variant?: 'primary' | 'warning' | 'danger';
+    confirmLabel?: string;
+    cancelLabel?: string;
+    onConfirm: () => void;
+    onCancel?: () => void;
+  } | null>(null);
 
   // Modal states
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -145,22 +162,42 @@ export const IngredientsView: React.FC<IngredientsViewProps> = ({
       return fichaToUse === 'all' ? true : itChan === fichaToUse || itChan === 'all';
     });
 
-    if (existingIndex >= 0) {
-      const nextItems = product.items.filter((_, idx) => idx !== existingIndex);
-      onUpdateProduct({ ...product, items: nextItems });
-    } else {
-      const unitCost = linkingIngredient.cost;
-      const computedCost = Number((unitCost * linkingWeight).toFixed(4));
-      const newItem: RecipeItem = {
-        ingredientId: linkingIngredient.id,
-        ingredientName: linkingIngredient.name,
-        weight: linkingWeight,
-        unit: linkingUnit,
-        cost: computedCost,
-        channel: fichaToUse,
-      };
-      onUpdateProduct({ ...product, items: [...product.items, newItem] });
-    }
+    const isLinking = existingIndex < 0;
+    const fichaLabels = {
+      all: 'Todas as Fichas',
+      delivery: 'Ficha Delivery',
+      loja: 'Ficha Loja Padrão',
+      express: 'Ficha Express',
+    };
+
+    setGenericConfirm({
+      isOpen: true,
+      title: isLinking ? 'Vincular Insumo ao Crepe' : 'Desvincular Insumo',
+      message: isLinking
+        ? `Deseja vincular o insumo "${linkingIngredient.name}" (${linkingWeight}${linkingUnit}) ao crepe "${product.name}" na ${fichaLabels[fichaToUse]}?`
+        : `Deseja desvincular o insumo "${linkingIngredient.name}" do crepe "${product.name}"?`,
+      variant: isLinking ? 'primary' : 'danger',
+      confirmLabel: isLinking ? 'Confirmar Vínculo' : 'Sim, Desvincular',
+      onConfirm: () => {
+        if (!isLinking) {
+          const nextItems = product.items.filter((_, idx) => idx !== existingIndex);
+          onUpdateProduct({ ...product, items: nextItems });
+        } else {
+          const unitCost = linkingIngredient.cost;
+          const computedCost = Number((unitCost * linkingWeight).toFixed(4));
+          const newItem: RecipeItem = {
+            ingredientId: linkingIngredient.id,
+            ingredientName: linkingIngredient.name,
+            weight: linkingWeight,
+            unit: linkingUnit,
+            cost: computedCost,
+            channel: fichaToUse,
+          };
+          onUpdateProduct({ ...product, items: [...product.items, newItem] });
+        }
+        setGenericConfirm(null);
+      },
+    });
   };
 
   const handleUpdateLinkWeight = (product: Product, specificFicha?: 'all' | 'delivery' | 'loja' | 'express') => {
@@ -170,24 +207,34 @@ export const IngredientsView: React.FC<IngredientsViewProps> = ({
     const unitCost = linkingIngredient.cost;
     const computedCost = Number((unitCost * linkingWeight).toFixed(4));
 
-    const nextItems = product.items.map((it) => {
-      const matchesName =
-        (it.ingredientId && it.ingredientId === linkingIngredient.id) ||
-        it.ingredientName.toLowerCase().trim() === ingNameNorm;
-      const itChan = it.channel || 'all';
-      if (matchesName && (fichaToUse === 'all' || itChan === fichaToUse || itChan === 'all')) {
-        return {
-          ...it,
-          weight: linkingWeight,
-          unit: linkingUnit,
-          cost: computedCost,
-          channel: fichaToUse,
-        };
-      }
-      return it;
-    });
+    setGenericConfirm({
+      isOpen: true,
+      title: 'Atualizar Porção do Insumo',
+      message: `Deseja atualizar a porção de "${linkingIngredient.name}" para ${linkingWeight}${linkingUnit} no crepe "${product.name}"?`,
+      variant: 'warning',
+      confirmLabel: 'Confirmar Alteração',
+      onConfirm: () => {
+        const nextItems = product.items.map((it) => {
+          const matchesName =
+            (it.ingredientId && it.ingredientId === linkingIngredient.id) ||
+            it.ingredientName.toLowerCase().trim() === ingNameNorm;
+          const itChan = it.channel || 'all';
+          if (matchesName && (fichaToUse === 'all' || itChan === fichaToUse || itChan === 'all')) {
+            return {
+              ...it,
+              weight: linkingWeight,
+              unit: linkingUnit,
+              cost: computedCost,
+              channel: fichaToUse,
+            };
+          }
+          return it;
+        });
 
-    onUpdateProduct({ ...product, items: nextItems });
+        onUpdateProduct({ ...product, items: nextItems });
+        setGenericConfirm(null);
+      },
+    });
   };
 
   const handleBatchLinkAll = () => {
@@ -197,44 +244,54 @@ export const IngredientsView: React.FC<IngredientsViewProps> = ({
     const unitCost = linkingIngredient.cost;
     const computedCost = Number((unitCost * linkingWeight).toFixed(4));
 
-    const updatedProducts = modalFilteredProducts.map((p) => {
-      const existingIndex = p.items.findIndex((it) => {
-        const matchesName =
-          (it.ingredientId && it.ingredientId === linkingIngredient.id) ||
-          it.ingredientName.toLowerCase().trim() === ingNameNorm;
-        if (!matchesName) return false;
-        const itChan = it.channel || 'all';
-        return targetFicha === 'all' ? true : itChan === targetFicha || itChan === 'all';
-      });
+    setGenericConfirm({
+      isOpen: true,
+      title: 'Vincular Insumo em Lote',
+      message: `Deseja vincular o insumo "${linkingIngredient.name}" (${linkingWeight}${linkingUnit}) a todos os ${modalFilteredProducts.length} produtos filtrados?`,
+      variant: 'primary',
+      confirmLabel: 'Confirmar Vinculação em Lote',
+      onConfirm: () => {
+        const updatedProducts = modalFilteredProducts.map((p) => {
+          const existingIndex = p.items.findIndex((it) => {
+            const matchesName =
+              (it.ingredientId && it.ingredientId === linkingIngredient.id) ||
+              it.ingredientName.toLowerCase().trim() === ingNameNorm;
+            if (!matchesName) return false;
+            const itChan = it.channel || 'all';
+            return targetFicha === 'all' ? true : itChan === targetFicha || itChan === 'all';
+          });
 
-      if (existingIndex >= 0) {
-        const nextItems = [...p.items];
-        nextItems[existingIndex] = {
-          ...nextItems[existingIndex],
-          weight: linkingWeight,
-          unit: linkingUnit,
-          cost: computedCost,
-          channel: targetFicha,
-        };
-        return { ...p, items: nextItems };
-      } else {
-        const newItem: RecipeItem = {
-          ingredientId: linkingIngredient.id,
-          ingredientName: linkingIngredient.name,
-          weight: linkingWeight,
-          unit: linkingUnit,
-          cost: computedCost,
-          channel: targetFicha,
-        };
-        return { ...p, items: [...p.items, newItem] };
-      }
+          if (existingIndex >= 0) {
+            const nextItems = [...p.items];
+            nextItems[existingIndex] = {
+              ...nextItems[existingIndex],
+              weight: linkingWeight,
+              unit: linkingUnit,
+              cost: computedCost,
+              channel: targetFicha,
+            };
+            return { ...p, items: nextItems };
+          } else {
+            const newItem: RecipeItem = {
+              ingredientId: linkingIngredient.id,
+              ingredientName: linkingIngredient.name,
+              weight: linkingWeight,
+              unit: linkingUnit,
+              cost: computedCost,
+              channel: targetFicha,
+            };
+            return { ...p, items: [...p.items, newItem] };
+          }
+        });
+
+        if (onBatchUpdateProducts) {
+          onBatchUpdateProducts(updatedProducts);
+        } else if (onUpdateProduct) {
+          updatedProducts.forEach((p) => onUpdateProduct(p));
+        }
+        setGenericConfirm(null);
+      },
     });
-
-    if (onBatchUpdateProducts) {
-      onBatchUpdateProducts(updatedProducts);
-    } else if (onUpdateProduct) {
-      updatedProducts.forEach((p) => onUpdateProduct(p));
-    }
   };
 
   const handleBatchUnlinkAll = () => {
@@ -242,37 +299,47 @@ export const IngredientsView: React.FC<IngredientsViewProps> = ({
       return;
     const ingNameNorm = linkingIngredient.name.toLowerCase().trim();
 
-    const updatedProducts = modalFilteredProducts
-      .filter((p) =>
-        p.items.some((it) => {
-          const matchesName =
-            (it.ingredientId && it.ingredientId === linkingIngredient.id) ||
-            it.ingredientName.toLowerCase().trim() === ingNameNorm;
-          if (!matchesName) return false;
-          const itChan = it.channel || 'all';
-          return targetFicha === 'all' ? true : itChan === targetFicha || itChan === 'all';
-        })
-      )
-      .map((p) => {
-        const nextItems = p.items.filter((it) => {
-          const matchesName =
-            (it.ingredientId && it.ingredientId === linkingIngredient.id) ||
-            it.ingredientName.toLowerCase().trim() === ingNameNorm;
-          if (!matchesName) return true;
-          const itChan = it.channel || 'all';
-          const shouldRemove = targetFicha === 'all' ? true : itChan === targetFicha || itChan === 'all';
-          return !shouldRemove;
-        });
-        return { ...p, items: nextItems };
-      });
+    setGenericConfirm({
+      isOpen: true,
+      title: 'Desvincular Insumo em Lote',
+      message: `Deseja remover o insumo "${linkingIngredient.name}" de todos os produtos filtrados?`,
+      variant: 'danger',
+      confirmLabel: 'Sim, Desvincular Todos',
+      onConfirm: () => {
+        const updatedProducts = modalFilteredProducts
+          .filter((p) =>
+            p.items.some((it) => {
+              const matchesName =
+                (it.ingredientId && it.ingredientId === linkingIngredient.id) ||
+                it.ingredientName.toLowerCase().trim() === ingNameNorm;
+              if (!matchesName) return false;
+              const itChan = it.channel || 'all';
+              return targetFicha === 'all' ? true : itChan === targetFicha || itChan === 'all';
+            })
+          )
+          .map((p) => {
+            const nextItems = p.items.filter((it) => {
+              const matchesName =
+                (it.ingredientId && it.ingredientId === linkingIngredient.id) ||
+                it.ingredientName.toLowerCase().trim() === ingNameNorm;
+              if (!matchesName) return true;
+              const itChan = it.channel || 'all';
+              const shouldRemove = targetFicha === 'all' ? true : itChan === targetFicha || itChan === 'all';
+              return !shouldRemove;
+            });
+            return { ...p, items: nextItems };
+          });
 
-    if (updatedProducts.length > 0) {
-      if (onBatchUpdateProducts) {
-        onBatchUpdateProducts(updatedProducts);
-      } else if (onUpdateProduct) {
-        updatedProducts.forEach((p) => onUpdateProduct(p));
-      }
-    }
+        if (updatedProducts.length > 0) {
+          if (onBatchUpdateProducts) {
+            onBatchUpdateProducts(updatedProducts);
+          } else if (onUpdateProduct) {
+            updatedProducts.forEach((p) => onUpdateProduct(p));
+          }
+        }
+        setGenericConfirm(null);
+      },
+    });
   };
 
   const handlePriceChange = (id: string, unit: string, newPrice: number) => {
@@ -281,6 +348,39 @@ export const IngredientsView: React.FC<IngredientsViewProps> = ({
     onUpdateIngredient(id, {
       costPerKg: newPrice,
       cost: costPerGram,
+    });
+  };
+
+  const handleCommitPrice = (ing: Ingredient) => {
+    const currentPrice = ing.costPerKg ?? (ing.unit === 'g' || ing.unit === 'ml' ? ing.cost * 1000 : ing.cost);
+    const newPrice = draftPrices[ing.id];
+    if (newPrice === undefined || Number(newPrice.toFixed(2)) === Number(currentPrice.toFixed(2))) {
+      return;
+    }
+
+    setGenericConfirm({
+      isOpen: true,
+      title: 'Alterar Custo do Insumo',
+      message: `Deseja confirmar a alteração no custo de "${ing.name}"?\n- Custo anterior: R$ ${currentPrice.toFixed(2)}/${ing.unit === 'g' ? 'kg' : ing.unit}\n- Novo custo: R$ ${newPrice.toFixed(2)}/${ing.unit === 'g' ? 'kg' : ing.unit}`,
+      variant: 'warning',
+      confirmLabel: 'Confirmar Custo',
+      onConfirm: () => {
+        handlePriceChange(ing.id, ing.unit, newPrice);
+        setDraftPrices((prev) => {
+          const next = { ...prev };
+          delete next[ing.id];
+          return next;
+        });
+        setGenericConfirm(null);
+      },
+      onCancel: () => {
+        setDraftPrices((prev) => {
+          const next = { ...prev };
+          delete next[ing.id];
+          return next;
+        });
+        setGenericConfirm(null);
+      },
     });
   };
 
@@ -293,11 +393,30 @@ export const IngredientsView: React.FC<IngredientsViewProps> = ({
 
   const saveEditingName = (id: string) => {
     if (!editNameVal.trim()) return;
-    onUpdateIngredient(id, {
-      name: editNameVal.trim(),
-      category: editCatVal.trim() || 'Geral',
+    const currentIng = ingredients.find((i) => i.id === id);
+    const newName = editNameVal.trim();
+    const newCat = editCatVal.trim() || 'Geral';
+
+    if (currentIng && currentIng.name === newName && currentIng.category === newCat) {
+      setEditingNameId(null);
+      return;
+    }
+
+    setGenericConfirm({
+      isOpen: true,
+      title: 'Alterar Dados do Insumo',
+      message: `Deseja salvar as alterações no insumo "${currentIng?.name || id}"?\n- Nome: "${newName}"\n- Categoria: "${newCat}"`,
+      variant: 'warning',
+      confirmLabel: 'Confirmar Alteração',
+      onConfirm: () => {
+        onUpdateIngredient(id, {
+          name: newName,
+          category: newCat,
+        });
+        setEditingNameId(null);
+        setGenericConfirm(null);
+      },
     });
-    setEditingNameId(null);
   };
 
   const handleCreateSubmit = (e: React.FormEvent) => {
@@ -308,20 +427,31 @@ export const IngredientsView: React.FC<IngredientsViewProps> = ({
       ? newForm.costPerKg
       : Number((newForm.costPerKg / 1000).toFixed(4));
 
-    onAddIngredient({
-      ...newForm,
-      cost: costPerGram,
-    });
-    setIsAddModalOpen(false);
-    setNewForm({
-      name: '',
-      category: 'Geral',
-      unit: 'kg',
-      costPerKg: 20.0,
-      cost: 0.02,
-      isSubRecipe: false,
+    setGenericConfirm({
+      isOpen: true,
+      title: 'Cadastrar Novo Insumo',
+      message: `Confirmar cadastro do insumo "${newForm.name.trim()}"?\n- Categoria: ${newForm.category}\n- Custo: R$ ${newForm.costPerKg.toFixed(2)} por ${newForm.unit}`,
+      variant: 'primary',
+      confirmLabel: 'Confirmar Cadastro',
+      onConfirm: () => {
+        onAddIngredient({
+          ...newForm,
+          cost: costPerGram,
+        });
+        setIsAddModalOpen(false);
+        setNewForm({
+          name: '',
+          category: 'Geral',
+          unit: 'kg',
+          costPerKg: 20.0,
+          cost: 0.02,
+          isSubRecipe: false,
+        });
+        setGenericConfirm(null);
+      },
     });
   };
+
 
   return (
     <div className="space-y-6">
@@ -518,11 +648,7 @@ export const IngredientsView: React.FC<IngredientsViewProps> = ({
                       <td className="py-3.5 px-4 text-center">
                         {canEdit && (
                           <button
-                            onClick={() => {
-                              if (confirm(`Deseja remover o insumo "${ing.name}" da base de custos?`)) {
-                                onDeleteIngredient(ing.id);
-                              }
-                            }}
+                            onClick={() => setIngToDelete(ing)}
                             className="p-1.5 text-slate-400 hover:text-rose-500 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/30 transition cursor-pointer"
                             title="Excluir Insumo"
                           >
@@ -1044,6 +1170,25 @@ export const IngredientsView: React.FC<IngredientsViewProps> = ({
           </div>
         </div>
       )}
+
+      {/* Confirmation Modal for Ingredient Deletion */}
+      <ConfirmModal
+        isOpen={!!ingToDelete}
+        title="Excluir Insumo"
+        message={
+          ingToDelete
+            ? `Deseja realmente remover o insumo "${ingToDelete.name}" da base de custos? Ele deixará de compor o custo das fichas técnicas vinculadas.`
+            : ''
+        }
+        confirmLabel="Sim, Excluir Insumo"
+        onConfirm={() => {
+          if (ingToDelete) {
+            onDeleteIngredient(ingToDelete.id);
+            setIngToDelete(null);
+          }
+        }}
+        onCancel={() => setIngToDelete(null)}
+      />
     </div>
   );
 };

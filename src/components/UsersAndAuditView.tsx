@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { SystemUser, AuditLog } from '../data/initialData';
 import { Users, ShieldCheck, Plus, Trash2, Edit2, Check, X, Key, Eye, EyeOff, Lock, Mail } from 'lucide-react';
+import { ConfirmModal } from './ConfirmModal';
 
 interface UsersAndAuditViewProps {
   currentUser: SystemUser;
@@ -47,6 +48,7 @@ export const UsersAndAuditView: React.FC<UsersAndAuditViewProps> = ({
   });
   const [showEditPassword, setShowEditPassword] = useState(false);
   const [revealedPasswords, setRevealedPasswords] = useState<Record<string, boolean>>({});
+  const [userToDelete, setUserToDelete] = useState<SystemUser | null>(null);
 
   const isAdmin = currentUser.role === 'admin' || currentUser.role === 'gerente';
 
@@ -325,11 +327,7 @@ export const UsersAndAuditView: React.FC<UsersAndAuditViewProps> = ({
                               </button>
                               {!isCurrent && (
                                 <button
-                                  onClick={() => {
-                                    if (confirm(`Deseja remover o usuário "${u.name}"?`)) {
-                                      onDeleteUser(u.id);
-                                    }
-                                  }}
+                                  onClick={() => setUserToDelete(u)}
                                   title="Excluir Usuário"
                                   className="p-1.5 rounded text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30 cursor-pointer"
                                 >
@@ -666,6 +664,25 @@ export const UsersAndAuditView: React.FC<UsersAndAuditViewProps> = ({
           </div>
         </div>
       )}
+
+      {/* Confirmation Modal for User Deletion */}
+      <ConfirmModal
+        isOpen={!!userToDelete}
+        title="Excluir Usuário"
+        message={
+          userToDelete
+            ? `Deseja realmente remover o acesso do usuário "${userToDelete.name}" (${userToDelete.email})? Esta ação não pode ser desfeita.`
+            : ''
+        }
+        confirmLabel="Sim, Remover Usuário"
+        onConfirm={() => {
+          if (userToDelete) {
+            onDeleteUser(userToDelete.id);
+            setUserToDelete(null);
+          }
+        }}
+        onCancel={() => setUserToDelete(null)}
+      />
     </div>
   );
 };

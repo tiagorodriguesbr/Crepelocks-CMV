@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { Product, Ingredient, SubRecipe } from '../data/initialData';
-import { MarkupConfig, calculateProductPricing } from '../services/storage';
+import { MarkupConfig, calculateProductPricing, DEFAULT_CATEGORIES } from '../services/storage';
+import { ConfirmModal } from './ConfirmModal';
 import {
   Search,
   Filter,
@@ -14,6 +15,7 @@ import {
   Percent,
   X,
   Zap,
+  Tag,
 } from 'lucide-react';
 
 interface PricingViewProps {
@@ -21,6 +23,8 @@ interface PricingViewProps {
   ingredients: Ingredient[];
   subRecipes?: SubRecipe[];
   markupConfig: MarkupConfig;
+  categories?: string[];
+  onOpenCategoryManager?: () => void;
   onUpdateProductPrice: (
     productId: string,
     storePrice: number,
@@ -38,6 +42,8 @@ export const PricingView: React.FC<PricingViewProps> = ({
   ingredients,
   subRecipes = [],
   markupConfig,
+  categories = DEFAULT_CATEGORIES,
+  onOpenCategoryManager,
   onUpdateProductPrice,
   onUpdateProduct,
   onAddProduct,
@@ -48,6 +54,9 @@ export const PricingView: React.FC<PricingViewProps> = ({
   const [activeChannel, setActiveChannel] = useState<'store' | 'delivery' | 'express'>('delivery');
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedClassification, setSelectedClassification] = useState<string>('all');
+
+  // Deletion modal state replacing window.confirm
+  const [productToDelete, setProductToDelete] = useState<Product | null>(null);
 
   // Global markup input (user requested: single markup field that applies to all products)
   const [globalMarkupInput, setGlobalMarkupInput] = useState<string>('');
@@ -60,34 +69,20 @@ export const PricingView: React.FC<PricingViewProps> = ({
   // Modal: Add new product
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [newProductName, setNewProductName] = useState('');
-  const [newProductCategory, setNewProductCategory] = useState('Crepe Mega - Clássicos');
-  const [newProductClassification, setNewProductClassification] = useState('Crepe Mega');
+  const [newProductCategory, setNewProductCategory] = useState(categories[0] || 'Crepe Mega');
+  const [newProductClassification, setNewProductClassification] = useState(categories[0] || 'Crepe Mega');
   const [newProductStorePrice, setNewProductStorePrice] = useState(38);
   const [newProductIfoodPrice, setNewProductIfoodPrice] = useState(42);
 
-  // Extract unique classifications for horizontal scrollbar
+  // Extract unique classifications and categories for filters
   const classifications = useMemo(() => {
-    const defaultList = [
-      'Crepe Mega',
-      'Crepe Midi',
-      'Crepe Mega Doce',
-      'Crepe Midi Doce',
-      'Sobremesas',
-      'Panquecas',
-      'Saladas mega',
-      'Saladas midi',
-      'Wraps',
-      'Tapiocas',
-      'Classicos Mega em Dobro',
-      'Classicos midi em Dobro',
-      'Combos com Sobremesa',
-      'Combos com Salada',
-      'Bebidas',
-    ];
-    const set = new Set(products.map((p) => p.classification || 'Geral'));
-    defaultList.forEach((c) => set.add(c));
-    return Array.from(set).filter((c) => products.some((p) => p.classification === c || selectedClassification === c));
-  }, [products, selectedClassification]);
+    const set = new Set<string>(categories && categories.length > 0 ? categories : DEFAULT_CATEGORIES);
+    products.forEach((p) => {
+      if (p.classification) set.add(p.classification);
+      if (p.category) set.add(p.category);
+    });
+    return Array.from(set).sort();
+  }, [products, categories]);
 
   // Active channel calculated markup default
   const activeMarkupDefault =
@@ -98,7 +93,7 @@ export const PricingView: React.FC<PricingViewProps> = ({
   const currentActiveMarkup =
     parseFloat(globalMarkupInput) > 0 ? parseFloat(globalMarkupInput) : activeMarkupDefault;
 
-  // Filter products
+  // Filter products by search & category
   const filteredProducts = useMemo(() => {
     return products.filter((p) => {
       if (activeChannel === 'express') {
@@ -114,9 +109,14 @@ export const PricingView: React.FC<PricingViewProps> = ({
 
       const matchSearch =
         p.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        p.category.toLowerCase().includes(searchTerm.toLowerCase());
+        (p.category && p.category.toLowerCase().includes(searchTerm.toLowerCase())) ||
+        (p.classification && p.classification.toLowerCase().includes(searchTerm.toLowerCase()));
+
       const matchClass =
-        selectedClassification === 'all' || p.classification === selectedClassification;
+        selectedClassification === 'all' ||
+        p.classification === selectedClassification ||
+        p.category === selectedClassification;
+
       return matchSearch && matchClass;
     });
   }, [products, searchTerm, selectedClassification, activeChannel]);
@@ -316,6 +316,18 @@ export const PricingView: React.FC<PricingViewProps> = ({
               ))}
             </select>
 
+            {onOpenCategoryManager && (
+              <button
+                type="button"
+                onClick={onOpenCategoryManager}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition shadow-xs cursor-pointer shrink-0"
+                title="Gerenciar Categorias (adicionar, renomear e excluir)"
+              >
+                <Tag className="w-3.5 h-3.5 text-amber-500" />
+                <span>Categorias</span>
+              </button>
+            )}
+
             {canEdit && (
               <button
                 onClick={() => setIsAddModalOpen(true)}
@@ -341,7 +353,9 @@ export const PricingView: React.FC<PricingViewProps> = ({
             Todos ({products.length})
           </button>
           {classifications.map((cl) => {
-            const count = products.filter((p) => p.classification === cl).length;
+            const count = products.filter(
+              (p) => p.classification === cl || p.category === cl
+            ).length;
             return (
               <button
                 key={cl}
@@ -515,11 +529,7 @@ export const PricingView: React.FC<PricingViewProps> = ({
                               <Sparkles className="w-3.5 h-3.5" />
                             </button>
                             <button
-                              onClick={() => {
-                                if (confirm(`Deseja excluir o produto "${p.name}" da base?`)) {
-                                  onDeleteProduct(p.id);
-                                }
-                              }}
+                              onClick={() => setProductToDelete(p)}
                               title="Excluir Produto"
                               className="p-1.5 text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-lg transition cursor-pointer"
                             >
@@ -572,35 +582,34 @@ export const PricingView: React.FC<PricingViewProps> = ({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                    Classificação
+                    Categoria
                   </label>
                   <select
                     value={newProductClassification}
-                    onChange={(e) => setNewProductClassification(e.target.value)}
+                    onChange={(e) => {
+                      setNewProductClassification(e.target.value);
+                      if (!newProductCategory || newProductCategory === newProductClassification) {
+                        setNewProductCategory(e.target.value);
+                      }
+                    }}
                     className="w-full px-2.5 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
                   >
-                    <option value="Crepe Mega">Crepe Mega</option>
-                    <option value="Crepe Midi">Crepe Midi</option>
-                    <option value="Crepe Mega Doce">Crepe Mega Doce</option>
-                    <option value="Crepe Midi Doce">Crepe Midi Doce</option>
-                    <option value="Panquecas">Panquecas</option>
-                    <option value="Saladas mega">Saladas mega</option>
-                    <option value="Saladas midi">Saladas midi</option>
-                    <option value="Wraps">Wraps</option>
-                    <option value="Tapiocas">Tapiocas</option>
-                    <option value="Sobremesas">Sobremesas</option>
-                    <option value="Bebidas">Bebidas</option>
+                    {classifications.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
                   </select>
                 </div>
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                    Categoria Detalhada
+                    Sub-categoria / Detalhe
                   </label>
                   <input
                     type="text"
                     required
-                    placeholder="Ex: Os Intensos"
+                    placeholder="Ex: Os Tradicionais"
                     value={newProductCategory}
                     onChange={(e) => setNewProductCategory(e.target.value)}
                     className="w-full px-2.5 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
@@ -661,6 +670,25 @@ export const PricingView: React.FC<PricingViewProps> = ({
           </div>
         </div>
       )}
+
+      {/* Confirmation Modal for Product Deletion */}
+      <ConfirmModal
+        isOpen={!!productToDelete}
+        title="Excluir Produto"
+        message={
+          productToDelete
+            ? `Deseja realmente remover o produto "${productToDelete.name}" da base e do cardápio? Esta ação não pode ser desfeita.`
+            : ''
+        }
+        confirmLabel="Sim, Excluir Produto"
+        onConfirm={() => {
+          if (productToDelete) {
+            onDeleteProduct(productToDelete.id);
+            setProductToDelete(null);
+          }
+        }}
+        onCancel={() => setProductToDelete(null)}
+      />
     </div>
   );
 };

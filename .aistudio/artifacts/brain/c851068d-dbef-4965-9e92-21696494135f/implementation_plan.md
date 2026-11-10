@@ -1,107 +1,144 @@
-# Crepelocks - Fusão de Projetos & Sistema de Edição Total Estilo Excel
+# Replicação de Lojas, Painel de Categorias e Correção de Exclusão In-App
 
-Unificação definitiva do sistema Crepelocks com **total autonomia de edição (estilo Excel)**: permita editar nomes de produtos, categorias, composições de fichas técnicas, custos de insumos, receitas, embalagens e fórmulas de cálculo diretamente nas telas, com os **4 Cards de Markup** do projeto Gemini e recálculo reativo em cascata.
+Plano de arquitetura e implementação para permitir replicação seletiva de dados entre lojas, adicionar um painel dedicado de gestão de categorias e corrigir definitivamente as exclusões de produtos, receitas e insumos que estavam travadas pelo bloqueio de `window.confirm` no iframe.
 
 ---
 
-## Revisão do Usuário & Decisões Confirmadas
+## Decisões Confirmadas com o Usuário
 
 > [!IMPORTANT]
-> **Autonomia Total de Edição ("Editar Tudo como no Excel")**:
-> 1. **Nomes de Produtos e Categorias Editáveis**: Possibilidade de clicar e editar o nome de qualquer crepe ou produto, alterar sua categoria/classificação, adicionar novos produtos e excluir itens obsoletos diretamente na Precificação ou Fichas Técnicas.
-> 2. **Markup em 4 Cards Dinâmicos**: Os 4 cards (Delivery Padrão iFood, Loja Física Padrão, Promo 1 Campanha, Promo 2 Festival/Eventos) com despesas parametrizadas e botão "Usar na Precificação".
-> 3. **Fórmulas de Cálculo e Arredondamento Personalizáveis**: Opção de alternar entre markup divisor `100 / (100 - Despesas)` ou multiplicador direto, e definir a regra de arredondamento da Tabela de Preço (ex.: R$ 0,50 ou teto).
-> 4. **Fichas Técnicas com Inclusão Livre de Insumos**: Adicionar qualquer insumo digitando nome, gramatura e custo/kg na hora (sem travas ou listas restritas).
-> 5. **Base de Insumos e Sub-receitas 100% Editáveis**: Editar nomes, unidades, preços por kg/litro/unidade e rendimentos de bateladas.
-> 6. **Recálculo em Cascata ao Vivo**: Qualquer alteração em um nome, custo ou fórmula propaga instantaneamente para todo o sistema e persiste no banco de dados.
+> **Decisões Alinhadas no Turno 1:**
+> - **Replicação de Lojas:** O usuário escolheu replicar **apenas para uma loja selecionada por vez** (com seleção da loja de destino e confirmação de segurança).
+> - **Gestão de Categorias:** O usuário escolheu um **painel dedicado para cadastrar e organizar todas as categorias**, garantindo que novas categorias apareçam imediatamente nas buscas e filtros tanto em Precificação quanto nas Fichas Técnicas.
+> - **Correção de Exclusões:** Identificamos que o motivo de nenhum produto estar sendo excluído é o uso de `window.confirm(...)`, que é silenciosamente bloqueado pelas políticas de segurança do sandbox do iframe. Substituiremos todas as confirmações por um **Modal de Confirmação In-App** moderno e seguro.
 
 ---
 
-## 1. Visão Geral & Funcionalidades de Autonomia
+## 1. Visão Geral & Escopo
 
-### A. Tabela de Precificação (Loja Física e Delivery)
-- **Edição Inline de Nomes e Categorias**: Ao passar o mouse ou clicar no nome do produto, é possível renomeá-lo ou ajustar sua categoria diretamente na tabela.
-- **Edição de Preço de Venda e Tabela**: Campo numérico para digitar o preço praticado, com cálculo ao vivo do CMV real resultante.
-- **Custo Kit Viagem / Embalagem Editável**: Ajuste por linha ou via parâmetro global.
-- **Campo de Markup Geral**: Multiplicador no topo para aplicar em todos os itens simultaneamente ou personalizar por item.
-- **Ações Rápidas**: Adicionar novo produto ao cardápio, duplicar item ou excluir.
+1. **Replicação Entre Lojas (1 para 1)**:
+   - Botão **"Replicar Loja"** na barra superior ao lado do seletor de lojas ativas.
+   - Modal com:
+     - Loja de Origem (loja ativa atual).
+     - Seletor da Loja de Destino (qualquer uma das outras lojas cadastradas).
+     - Seleção modular do que copiar: Fichas Técnicas (Produtos), Base de Custos (Insumos), Cálculo de Receitas (Sub-receitas) e/ou Parâmetros de Markup.
+     - Confirmação explícita para evitar substituição acidental e registro no Log de Auditoria.
 
-### B. Módulo de Markup com 4 Cards
-- `Card 1 - Markup Delivery Padrão (iFood)`: Comissão iFood (21%), Taxa (2.8%), Imposto (4%), Brindes (0%), Lucro (33.5%), Incentivos loja (17%) $\rightarrow$ Despesas: 78.3% $\rightarrow$ Markup: 4.61.
-- `Card 2 - Markup Loja Física Padrão`: Despesas fixas (41%), Taxa (2.5%), Imposto (11%), Lucro (21.5%) $\rightarrow$ Despesas: 76.0% $\rightarrow$ Markup: 4.17.
-- `Card 3 - Markup Promo 1 (Campanha iFood)`: Comissão (12%), Taxa (2.8%), Imposto (4%), Brindes (5%), Lucro (20%), Incentivos (10%) $\rightarrow$ Despesas: 53.8% $\rightarrow$ Markup: 2.16.
-- `Card 4 - Markup Promo 2 (Festival / Loja Promo)`: Taxa (2.5%), Imposto (8%), Lucro (15%) $\rightarrow$ Despesas: 25.5% $\rightarrow$ Markup: 1.34.
-- **Botão "Usar na Precificação"** em cada card para transferir o valor com um clique para o canal ativo.
+2. **Painel Dedicado de Gestão de Categorias**:
+   - Botão **"Gerenciar Categorias"** presente nas abas de Precificação e Fichas Técnicas.
+   - Modal completo para:
+     - Listar todas as categorias com contador de produtos associados.
+     - Cadastrar nova categoria (com validação de duplicidade).
+     - Renomear categoria existente (atualizando automaticamente todos os produtos daquela categoria).
+     - Excluir categoria (com remanejamento de produtos para 'Geral').
+   - Os dropdowns de filtro e busca em **Precificação** e **Fichas Técnicas** passarão a ler a lista oficial de categorias ativas da loja, exibindo qualquer nova categoria instantaneamente.
 
-### C. Fichas Técnicas Operacionais (3 Sub-abas: Loja, Delivery, Express)
-- **Edição de Composição**: Ajuste de gramatura direta em cada insumo da receita.
-- **Remoção e Inclusão Livre**: Adição instantânea de insumo digitando o nome livremente, peso em gramas e custo/kg opcional (adicionando automaticamente à base se for novo).
-- **Cálculo de Custo de Insumos**: Soma automática e dinâmica dos custos ponderados.
-
-### D. Cálculo de Receitas / Sub-preparações
-- **Massas, Recheios e Caldas**: Edição de ingredientes da batelada e rendimento final em gramas.
-- O custo por grama resultante é vinculado automaticamente às Fichas Técnicas que utilizam aquela base.
-
-### E. Base de Custos de Insumos Brutos
-- Tabela limpa e objetiva: Nome do Insumo, Unidade (kg, l, un) e Preço de Custo (R$) editável direto na linha.
+3. **Correção de Exclusão de Produtos e Entidades (In-App Confirm)**:
+   - Eliminação de qualquer chamada a `window.confirm` / `confirm(...)`.
+   - Criação de um componente reutilizável `ConfirmModal` com design profissional, indicando o nome do item a ser excluído, alerta de ação irreversível e botão destrutivo vermelho.
+   - Aplicação consistente na exclusão de:
+     - Produtos (em Precificação e Fichas Técnicas).
+     - Insumos da Base de Custos.
+     - Sub-receitas no Cálculo de Receitas.
+     - Usuários no painel de Acessos.
 
 ---
 
-## 2. Diagrama de Dados e Vínculos Estilo Planilha Excel
+## 2. Experiência do Usuário & Telas
 
 ```
-┌────────────────────────────────────────────────────────────────────────┐
-│                        BASE DE INSUMOS BRUTOS                          │
-│   Nome, Unidade e Preço por Kg/L/Un (totalmente editáveis)             │
-└───────────────────────────────────┬────────────────────────────────────┘
-                                    │ recalcula custo/g
-                                    ▼
-┌────────────────────────────────────────────────────────────────────────┐
-│                     CÁLCULO DE SUB-RECEITAS / BASES                    │
-│   Nome da base, Ingredientes, Rendimento (g) e Custo da Batelada       │
-└───────────────────────────────────┬────────────────────────────────────┘
-                                    │ recalcula custo unitário
-                                    ▼
-┌────────────────────────────────────────────────────────────────────────┐
-│                    FICHAS TÉCNICAS OPERACIONAIS                        │
-│   Nome do Produto, Insumos, Gramaturas (editáveis livremente)          │
-└───────────────────────────────────┬────────────────────────────────────┘
-                                    │ Custo Insumos
-                                    ▼
-┌────────────────────────────────────────────────────────────────────────┐
-│                     MÓDULO DE MARKUP (4 CARDS)                         │
-│   [Delivery Padrão] [Loja Padrão] [Promo 1 Campanha] [Promo 2 Festival]│
-│               └─► Botão "Usar na Precificação" ─►                      │
-└───────────────────────────────────┬────────────────────────────────────┘
-                                    │ Markup Aplicado + Kit Viagem
-                                    ▼
-┌────────────────────────────────────────────────────────────────────────┐
-│                        TABELA DE PRECIFICAÇÃO                          │
-│   Edição de Nome, Categoria, Preço Tabela, Sugestão e CMV em tempo real│
-└────────────────────────────────────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────────────────────────┐
+│ Crepelocks ERP                  [Loja: Americas ▼]  [Replicar Loja]  [Admin ▼]   │
+├──────────────────────────────────────────────────────────────────────────────────┤
+│ [Precificação]  [Fichas Técnicas]  [Base Custos]  [Cálculo Receitas]  [Auditoria]│
+├──────────────────────────────────────────────────────────────────────────────────┤
+│ Barra de Ferramentas:                                                            │
+│ [Buscar crepe...]  [Filtro Categoria: Todas ▼]  [+ Gerenciar Categorias]  [+ Prod]│
+├──────────────────────────────────────────────────────────────────────────────────┤
+│ Tabela de Produtos / Fichas                                       [Ações: ✏️ 🗑️] │
+└──────────────────────────────────────────────────────────────────────────────────┘
 ```
+
+### Fluxo 1: Replicação de Loja
+1. O usuário clica em **"Replicar Loja"** no topo da tela.
+2. Abre o modal:
+   - Origem: **Americas** (fixa na loja ativa atual).
+   - Destino: Dropdown com as outras lojas (ex: **Botafogo**, **Barra Shopping**, etc.).
+   - Módulos a transferir: `[x] Produtos e Fichas`, `[x] Insumos`, `[x] Sub-receitas`, `[x] Markups`.
+3. O usuário clica em **"Confirmar Replicação para Botafogo"**.
+4. Os dados são clonados de forma isolada para a loja de destino, um Toast verde confirma a operação e o histórico de auditoria registra a data, usuário e lojas envolvidas.
+
+### Fluxo 2: Painel de Categorias
+1. O usuário clica em **"Gerenciar Categorias"**.
+2. O modal exibe todas as categorias cadastradas (ex: *Crepe Mega*, *Crepe Midi*, *Doces*, *Saladas*, *Wraps*, *Bebidas*).
+3. Campo para digitar o nome de uma nova categoria (ex: *"Linha Vegana"* ou *"Crepes Especiais"*) e botão **"Adicionar"**.
+4. Ao fechar o modal, a nova categoria já aparece imediatamente nos filtros de categoria de todas as abas e na tela de adicionar produto.
+
+### Fluxo 3: Exclusão Segura de Produto
+1. O usuário clica no ícone de lixeira `🗑️` em qualquer produto na tabela de Precificação ou Ficha Técnica.
+2. Em vez de travar ou disparar pop-up bloqueado do navegador, surge um modal centralizado:
+   - *"Excluir Produto: [Nome do Produto]"*
+   - *"Esta ação removerá o produto e sua ficha técnica da loja atual."*
+   - Botões: `[Cancelar]` e `[Sim, Excluir Produto]`.
+3. Ao confirmar, o produto é removido do estado e do armazenamento local instantaneamente com Toast de sucesso.
 
 ---
 
-## 3. Plano de Implementação Detalhado
+## 3. Arquitetura Técnica & Modelo de Dados
 
-1. **Camada de Dados & Tipos (`storage.ts` & `initialData.ts`)**:
-   - Atualizar a configuração de Markup para suportar os 4 Cards (`delivery`, `store`, `promo1`, `promo2`).
-   - Adicionar funções de atualização de nomes de produtos, categorias, custos de kit viagem e fórmulas de arredondamento.
-2. **Componente de Markup (`MarkupView.tsx`)**:
-   - Reconstruir o componente com a grade de 4 Cards exata do Gemini, permitindo editar todas as alíquotas e despesas com salvamento automático.
-   - Adicionar botão "Usar na Precificação" em cada card.
-3. **Componente de Precificação (`PricingView.tsx`)**:
-   - Permitir edição inline do nome do produto e categoria com duplo clique ou botão de lápis.
-   - Permitir edição de Preço de Tabela com salvamento em tempo real.
-   - Integrar botão de alternância de fórmula e regras de arredondamento (arredondar para R$ 0,50 ou teto).
-   - Botão para adicionar novo produto com preenchimento livre.
-4. **Componente de Fichas Técnicas (`RecipesView.tsx`)**:
-   - Permitir editar o nome do produto na ficha.
-   - Integrar o painel inline de inclusão rápida de insumo livre com nome, quantidade (g/un) e custo/kg.
-5. **Componente de Sub-receitas (`SubRecipesView.tsx`)**:
-   - Permitir editar nomes de receitas, rendimento e ingredientes com auto-save.
-6. **Componente de Insumos (`IngredientsView.tsx`)**:
-   - Edição de nomes de insumos e preços por kg diretamente na tabela.
-7. **Verificação & Qualidade**:
-   - Execução simultânea de `compile_applet` e `lint_applet` para garantir zero falhas e reinicialização do dev server.
+```
+┌────────────────────────────────────────────────────────┐
+│ AppState (src/services/storage.ts)                     │
+│ ├─ stores: Record<string, StoreData>                   │
+│ │   └─ [storeId]: {                                    │
+│ │        ingredients, products, subRecipes,            │
+│ │        markupConfig, categories: string[]            │
+│ │      }                                               │
+│ ├─ currentStoreId: string                              │
+│ ├─ users: SystemUser[]                                 │
+│ └─ auditLogs: AuditLog[]                               │
+└──────────────────────────┬─────────────────────────────┘
+                           │
+         ┌─────────────────┼─────────────────┐
+         ▼                 ▼                 ▼
+┌─────────────────┐ ┌───────────────┐ ┌───────────────┐
+│ StoreReplication│ │CategoryManager│ │ ConfirmModal  │
+│ Modal (1 p/ 1)  │ │ Modal & State │ │ (In-App Safe) │
+└─────────────────┘ └───────────────┘ └───────────────┘
+```
+
+### Alterações Principais de Código:
+1. `src/data/initialData.ts`:
+   - Adicionar `categories: string[]` em `StoreData` com lista inicial padrão.
+2. `src/services/storage.ts`:
+   - Garantir que `loadInitialState` e `saveStateToLocal` preservem `categories` por loja.
+3. `src/components/ConfirmModal.tsx`:
+   - Novo componente de diálogo de confirmação in-app com suporte a título, mensagem, botão destrutivo e ícone de alerta.
+4. `src/components/CategoryManagerModal.tsx`:
+   - Novo componente com visual limpo para adicionar, renomear e excluir categorias.
+5. `src/components/StoreReplicationModal.tsx`:
+   - Novo componente para replicar os dados da loja ativa para uma loja selecionada por vez.
+6. `src/components/PricingView.tsx` & `src/components/RecipesView.tsx`:
+   - Conectar o gerenciador de categorias e o filtro unificado por categoria.
+   - Conectar o `ConfirmModal` na lixeira de produtos.
+7. `src/components/IngredientsView.tsx`, `src/components/SubRecipesView.tsx` e `src/components/UsersAndAuditView.tsx`:
+   - Conectar o `ConfirmModal` nas lixeiras de insumos, receitas base e usuários, extinguindo qualquer chamada a `window.confirm`.
+
+---
+
+## 4. Plano de Verificação
+
+1. **Verificação de Exclusão:**
+   - Criar produto de teste.
+   - Clicar na lixeira em Precificação e Ficha Técnica.
+   - Confirmar no modal in-app e verificar se o produto sumiu da lista e do armazenamento.
+2. **Verificação de Categorias:**
+   - Abrir o Painel de Categorias, adicionar uma nova categoria (ex: *"Linha Fit"*).
+   - Abrir o filtro de categoria em Precificação e Ficha Técnica e constatar que ela aparece.
+   - Criar produto associado a essa categoria e filtrar por ela.
+3. **Verificação de Replicação de Loja:**
+   - Estando na loja **Americas**, alterar um valor ou criar um item.
+   - Abrir "Replicar Loja", selecionar **Botafogo** como destino e confirmar.
+   - Alternar para **Botafogo** e constatar que os dados foram replicados com precisão.
+4. **Build & Lint:**
+   - Rodar `compile_applet` e `lint_applet` simultaneamente para garantir 0 erros de TypeScript e sintaxe.

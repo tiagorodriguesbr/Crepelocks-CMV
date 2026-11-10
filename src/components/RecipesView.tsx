@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { Product, Ingredient, RecipeItem, SubRecipe } from '../data/initialData';
-import { MarkupConfig, calculateProductPricing } from '../services/storage';
+import { MarkupConfig, calculateProductPricing, DEFAULT_CATEGORIES } from '../services/storage';
+import { ConfirmModal } from './ConfirmModal';
 import {
   BookOpen,
   Search,
@@ -19,6 +20,7 @@ import {
   Layers,
   ArrowLeft,
   Sparkles,
+  Tag,
 } from 'lucide-react';
 
 interface RecipesViewProps {
@@ -26,6 +28,8 @@ interface RecipesViewProps {
   ingredients: Ingredient[];
   subRecipes?: SubRecipe[];
   markupConfig: MarkupConfig;
+  categories?: string[];
+  onOpenCategoryManager?: () => void;
   onUpdateProduct: (product: Product) => void;
   onAddProduct: (product: Product) => void;
   onDeleteProduct: (productId: string) => void;
@@ -37,6 +41,8 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
   ingredients,
   subRecipes = [],
   markupConfig,
+  categories = DEFAULT_CATEGORIES,
+  onOpenCategoryManager,
   onUpdateProduct,
   onAddProduct,
   onDeleteProduct,
@@ -50,6 +56,9 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
 
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedClassification, setSelectedClassification] = useState('all');
+
+  // Deletion state using ConfirmModal (no window.confirm)
+  const [recipeToDelete, setRecipeToDelete] = useState<Product | null>(null);
 
   // Landscape UX: Selected product modal / full breakdown view
   // When null, user sees the clean full-width landscape table like the uploaded screenshot
@@ -69,8 +78,30 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
   // Modal for new recipe
   const [isCreatingNew, setIsCreatingNew] = useState(false);
   const [newProdName, setNewProdName] = useState('');
-  const [newProdClass, setNewProdClass] = useState('Crepe Mega');
-  const [newProdCat, setNewProdCat] = useState('Classicos');
+  const [newProdClass, setNewProdClass] = useState(categories[0] || 'Crepe Mega');
+  const [newProdCat, setNewProdCat] = useState('');
+
+  // Unsaved changes & generic confirm modal state
+  const [hasUnsavedRecipeChanges, setHasUnsavedRecipeChanges] = useState<boolean>(false);
+  const [genericConfirm, setGenericConfirm] = useState<{
+    isOpen: boolean;
+    title: string;
+    message: string;
+    variant?: 'primary' | 'warning' | 'danger';
+    confirmLabel?: string;
+    cancelLabel?: string;
+    onConfirm: () => void;
+  } | null>(null);
+
+  // Unique classifications and categories available
+  const classifications = useMemo(() => {
+    const set = new Set<string>(categories && categories.length > 0 ? categories : DEFAULT_CATEGORIES);
+    products.forEach((p) => {
+      if (p.classification) set.add(p.classification);
+      if (p.category) set.add(p.category);
+    });
+    return Array.from(set).sort();
+  }, [products, categories]);
 
   // Filter products by active tab & classification
   const filteredProducts = useMemo(() => {
@@ -88,19 +119,17 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
 
       const matchSearch =
         p.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        p.category.toLowerCase().includes(searchTerm.toLowerCase());
+        (p.category && p.category.toLowerCase().includes(searchTerm.toLowerCase())) ||
+        (p.classification && p.classification.toLowerCase().includes(searchTerm.toLowerCase()));
+
       const matchClass =
-        selectedClassification === 'all' || p.classification === selectedClassification;
+        selectedClassification === 'all' ||
+        p.classification === selectedClassification ||
+        p.category === selectedClassification;
 
       return matchSearch && matchClass;
     });
   }, [products, activeFichaTab, searchTerm, selectedClassification]);
-
-  // Unique classifications available
-  const classifications = useMemo(() => {
-    const set = new Set(products.map((p) => p.classification || 'Geral'));
-    return Array.from(set).sort();
-  }, [products]);
 
   // Ingredient map for quick lookup
   const ingMap = useMemo(() => {
@@ -145,19 +174,34 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
     return currentMetrics.loja;
   }, [currentMetrics, activeFichaTab]);
 
-  // Save renamed product
+  // Save renamed product with confirmation
   const saveRecipeName = () => {
     if (!selectedProduct || !recipeNameInput.trim()) return;
-    const updated = {
-      ...selectedProduct,
-      name: recipeNameInput.trim(),
-    };
-    setSelectedProduct(updated);
-    onUpdateProduct(updated);
-    setIsEditingRecipeName(false);
+    const newName = recipeNameInput.trim();
+    if (newName === selectedProduct.name) {
+      setIsEditingRecipeName(false);
+      return;
+    }
+    setGenericConfirm({
+      isOpen: true,
+      title: 'Alterar Nome da Ficha',
+      message: `Deseja realmente renomear o crepe de "${selectedProduct.name}" para "${newName}"?`,
+      variant: 'warning',
+      confirmLabel: 'Sim, Renomear',
+      onConfirm: () => {
+        const updated = {
+          ...selectedProduct,
+          name: newName,
+        };
+        setSelectedProduct(updated);
+        onUpdateProduct(updated);
+        setIsEditingRecipeName(false);
+        setGenericConfirm(null);
+      },
+    });
   };
 
-  // Handle recipe weight changes
+  // Handle recipe weight changes (marks pending changes in draft so typing numbers isn't interrupted)
   const handleWeightChange = (itemIdx: number, newWeight: number) => {
     if (!selectedProduct || !canEdit) return;
     const nextItems = [...selectedProduct.items];
@@ -187,7 +231,7 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
       items: nextItems,
     };
     setSelectedProduct(updated);
-    onUpdateProduct(updated);
+    setHasUnsavedRecipeChanges(true);
   };
 
   // Handle direct cost edit in recipe row
@@ -203,19 +247,48 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
       items: nextItems,
     };
     setSelectedProduct(updated);
-    onUpdateProduct(updated);
+    setHasUnsavedRecipeChanges(true);
   };
 
-  // Remove item from recipe
+  // Explicit save action for recipe composition changes with confirmation
+  const handlePromptSaveRecipe = () => {
+    if (!selectedProduct || !canEdit) return;
+    setGenericConfirm({
+      isOpen: true,
+      title: 'Salvar Alterações da Ficha Técnica',
+      message: `Deseja confirmar e salvar todas as alterações da ficha técnica de "${selectedProduct.name}"?\n- Quantidade de insumos: ${selectedProduct.items.length}\n- Custo calculado: R$ ${(activeMetrics?.custoInsumos || 0).toFixed(2)}`,
+      variant: 'primary',
+      confirmLabel: 'Confirmar e Salvar',
+      onConfirm: () => {
+        onUpdateProduct(selectedProduct);
+        setHasUnsavedRecipeChanges(false);
+        setGenericConfirm(null);
+      },
+    });
+  };
+
+  // Remove item from recipe with confirmation
   const handleRemoveItem = (itemIdx: number) => {
     if (!selectedProduct || !canEdit) return;
-    const nextItems = selectedProduct.items.filter((_, idx) => idx !== itemIdx);
-    const updated: Product = {
-      ...selectedProduct,
-      items: nextItems,
-    };
-    setSelectedProduct(updated);
-    onUpdateProduct(updated);
+    const targetItem = selectedProduct.items[itemIdx];
+    setGenericConfirm({
+      isOpen: true,
+      title: 'Remover Insumo da Ficha',
+      message: `Deseja realmente remover o insumo "${targetItem?.ingredientName || 'selecionado'}" desta ficha técnica?`,
+      variant: 'danger',
+      confirmLabel: 'Sim, Remover',
+      onConfirm: () => {
+        const nextItems = selectedProduct.items.filter((_, idx) => idx !== itemIdx);
+        const updated: Product = {
+          ...selectedProduct,
+          items: nextItems,
+        };
+        setSelectedProduct(updated);
+        onUpdateProduct(updated);
+        setHasUnsavedRecipeChanges(false);
+        setGenericConfirm(null);
+      },
+    });
   };
 
   // Add ingredient modal state (select from existing Base de Custos or Cálculo de Receitas)
@@ -226,23 +299,40 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
   const [selectedItemChannel, setSelectedItemChannel] = useState<'all' | 'loja' | 'delivery' | 'express'>('all');
   const [filterRecipeByActiveFicha, setFilterRecipeByActiveFicha] = useState<boolean>(false);
 
-  // Handle direct channel edit in recipe row
+  // Handle direct channel edit in recipe row with confirmation
   const handleItemChannelChange = (itemIdx: number, newChannel: 'all' | 'loja' | 'delivery' | 'express') => {
     if (!selectedProduct || !canEdit) return;
-    const nextItems = [...selectedProduct.items];
-    nextItems[itemIdx] = {
-      ...nextItems[itemIdx],
-      channel: newChannel,
+    const channelNames = {
+      all: 'Todas as Fichas',
+      delivery: 'Ficha Delivery',
+      loja: 'Ficha Loja Padrão',
+      express: 'Ficha Express',
     };
-    const updated: Product = {
-      ...selectedProduct,
-      items: nextItems,
-    };
-    setSelectedProduct(updated);
-    onUpdateProduct(updated);
+    const targetItem = selectedProduct.items[itemIdx];
+    setGenericConfirm({
+      isOpen: true,
+      title: 'Alterar Ficha Técnica do Insumo',
+      message: `Deseja alterar a destinação do insumo "${targetItem.ingredientName}" para ${channelNames[newChannel]}?`,
+      variant: 'warning',
+      confirmLabel: 'Confirmar Alteração',
+      onConfirm: () => {
+        const nextItems = [...selectedProduct.items];
+        nextItems[itemIdx] = {
+          ...nextItems[itemIdx],
+          channel: newChannel,
+        };
+        const updated: Product = {
+          ...selectedProduct,
+          items: nextItems,
+        };
+        setSelectedProduct(updated);
+        onUpdateProduct(updated);
+        setGenericConfirm(null);
+      },
+    });
   };
 
-  // Submit selected existing item into recipe
+  // Submit selected existing item into recipe with confirmation
   const handleAddExistingItem = (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedProduct || !selectedItemId) return;
@@ -266,53 +356,79 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
     }
 
     const cost = Number((unitCost * selectedWeight).toFixed(4));
-    const newItem: RecipeItem = {
-      ingredientId: selectedItemId,
-      ingredientName: itemName,
-      weight: selectedWeight,
-      unit: itemUnit,
-      cost,
-      channel: selectedItemChannel,
-    };
+    setGenericConfirm({
+      isOpen: true,
+      title: 'Incluir Insumo na Ficha Técnica',
+      message: `Confirmar inclusão do insumo "${itemName}" (${selectedWeight}${itemUnit} - Custo: R$ ${cost.toFixed(2)}) na ficha técnica de "${selectedProduct.name}"?`,
+      variant: 'primary',
+      confirmLabel: 'Confirmar Inclusão',
+      onConfirm: () => {
+        const newItem: RecipeItem = {
+          ingredientId: selectedItemId,
+          ingredientName: itemName,
+          weight: selectedWeight,
+          unit: itemUnit,
+          cost,
+          channel: selectedItemChannel,
+        };
 
-    const updated: Product = {
-      ...selectedProduct,
-      items: [...selectedProduct.items, newItem],
-    };
+        const updated: Product = {
+          ...selectedProduct,
+          items: [...selectedProduct.items, newItem],
+        };
 
-    setSelectedProduct(updated);
-    onUpdateProduct(updated);
-    setIsSelectAddOpen(false);
-    setSelectedItemId('');
-    setSelectedWeight(50);
-    setSelectedItemChannel('all');
+        setSelectedProduct(updated);
+        onUpdateProduct(updated);
+        setIsSelectAddOpen(false);
+        setSelectedItemId('');
+        setSelectedWeight(50);
+        setSelectedItemChannel('all');
+        setHasUnsavedRecipeChanges(false);
+        setGenericConfirm(null);
+      },
+    });
   };
 
-  // Create new product
+  // Create new product with confirmation
   const handleCreateProductSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newProdName.trim()) return;
 
-    const newProd: Product = {
-      id: `prod_${Date.now()}`,
-      name: newProdName.trim(),
-      classification: newProdClass,
-      category: newProdCat.trim() || newProdClass,
-      items: [],
-      packagingItems: [],
-      storePrice: 38,
-      ifoodPrice: 42,
-      targetMarkup:
-        activeFichaTab === 'delivery'
-          ? markupConfig.delivery.markup
-          : markupConfig.store.markup,
-    };
+    const prodName = newProdName.trim();
+    const prodClass = newProdClass;
+    const prodCat = newProdCat.trim() || prodClass;
 
-    onAddProduct(newProd);
-    setSelectedProduct(newProd);
-    setIsCreatingNew(false);
-    setNewProdName('');
+    setGenericConfirm({
+      isOpen: true,
+      title: 'Cadastrar Nova Ficha Técnica',
+      message: `Confirmar cadastro da nova ficha técnica do produto "${prodName}" na categoria "${prodClass}"?`,
+      variant: 'primary',
+      confirmLabel: 'Confirmar Cadastro',
+      onConfirm: () => {
+        const newProd: Product = {
+          id: `prod_${Date.now()}`,
+          name: prodName,
+          classification: prodClass,
+          category: prodCat,
+          items: [],
+          packagingItems: [],
+          storePrice: 38,
+          ifoodPrice: 42,
+          targetMarkup:
+            activeFichaTab === 'delivery'
+              ? markupConfig.delivery.markup
+              : markupConfig.store.markup,
+        };
+
+        onAddProduct(newProd);
+        setSelectedProduct(newProd);
+        setIsCreatingNew(false);
+        setNewProdName('');
+        setGenericConfirm(null);
+      },
+    });
   };
+
 
   return (
     <div className="space-y-6">
@@ -394,6 +510,18 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
               </option>
             ))}
           </select>
+
+          {onOpenCategoryManager && (
+            <button
+              type="button"
+              onClick={onOpenCategoryManager}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition shadow-xs cursor-pointer shrink-0"
+              title="Gerenciar Categorias"
+            >
+              <Tag className="w-3.5 h-3.5 text-amber-500" />
+              <span>Categorias</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -576,12 +704,7 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
               <div className="flex items-center gap-2 shrink-0">
                 {canEdit && (
                   <button
-                    onClick={() => {
-                      if (confirm(`Excluir a ficha técnica de "${selectedProduct.name}"?`)) {
-                        onDeleteProduct(selectedProduct.id);
-                        setSelectedProduct(null);
-                      }
-                    }}
+                    onClick={() => setRecipeToDelete(selectedProduct)}
                     className="p-2 text-slate-400 hover:text-rose-500 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/30 transition cursor-pointer"
                     title="Excluir Ficha"
                   >
@@ -938,16 +1061,62 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
             </div>
 
             {/* Modal Footer */}
-            <div className="flex items-center justify-between pt-4 border-t border-slate-200 dark:border-slate-800 shrink-0">
-              <span className="text-xs text-slate-400">
-                Alterações nos pesos e custos são calculadas em tempo real.
-              </span>
-              <button
-                onClick={() => setSelectedProduct(null)}
-                className="px-5 py-2 text-xs font-bold rounded-xl bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 hover:opacity-90 cursor-pointer"
-              >
-                Concluir Visualização
-              </button>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-4 border-t border-slate-200 dark:border-slate-800 shrink-0">
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-slate-400">
+                  {hasUnsavedRecipeChanges ? (
+                    <span className="text-amber-500 font-semibold flex items-center gap-1">
+                      ● Alterações pendentes de confirmação na ficha.
+                    </span>
+                  ) : (
+                    <span>Ficha técnica sincronizada.</span>
+                  )}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2">
+                {canEdit && (
+                  <button
+                    type="button"
+                    onClick={handlePromptSaveRecipe}
+                    className={`px-4 py-2 text-xs font-bold rounded-xl transition cursor-pointer shadow-xs flex items-center gap-1.5 ${
+                      hasUnsavedRecipeChanges
+                        ? 'bg-emerald-600 hover:bg-emerald-500 text-white animate-pulse'
+                        : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200'
+                    }`}
+                  >
+                    <Check className="w-4 h-4" />
+                    <span>Salvar Alterações da Ficha</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (hasUnsavedRecipeChanges) {
+                      setGenericConfirm({
+                        isOpen: true,
+                        title: 'Alterações Não Salvas',
+                        message: `Você fez alterações na ficha de "${selectedProduct.name}" que ainda não foram salvas. Deseja salvá-las agora?`,
+                        variant: 'warning',
+                        confirmLabel: 'Salvar e Concluir',
+                        cancelLabel: 'Descartar e Sair',
+                        onConfirm: () => {
+                          onUpdateProduct(selectedProduct);
+                          setHasUnsavedRecipeChanges(false);
+                          setSelectedProduct(null);
+                          setGenericConfirm(null);
+                        },
+                      });
+                    } else {
+                      setSelectedProduct(null);
+                    }
+                  }}
+                  className="px-5 py-2 text-xs font-bold rounded-xl bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 hover:opacity-90 cursor-pointer"
+                >
+                  Concluir Visualização
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -980,34 +1149,34 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                    Classificação
+                    Categoria
                   </label>
                   <select
                     value={newProdClass}
-                    onChange={(e) => setNewProdClass(e.target.value)}
+                    onChange={(e) => {
+                      setNewProdClass(e.target.value);
+                      if (!newProdCat || newProdCat === newProdClass) {
+                        setNewProdCat(e.target.value);
+                      }
+                    }}
                     className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
                   >
-                    <option value="Crepe Mega">Crepe Mega</option>
-                    <option value="Crepe Midi">Crepe Midi</option>
-                    <option value="Crepe Mega Doce">Crepe Mega Doce</option>
-                    <option value="Crepe Midi Doce">Crepe Midi Doce</option>
-                    <option value="Panquecas">Panquecas</option>
-                    <option value="Wraps">Wraps</option>
-                    <option value="Tapiocas">Tapiocas</option>
-                    <option value="Saladas mega">Saladas mega</option>
-                    <option value="Saladas midi">Saladas midi</option>
-                    <option value="Sobremesas">Sobremesas</option>
+                    {classifications.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
                   </select>
                 </div>
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                    Categoria
+                    Sub-categoria / Detalhe
                   </label>
                   <input
                     type="text"
                     required
-                    placeholder="Ex: Classicos"
+                    placeholder="Ex: Clássicos"
                     value={newProdCat}
                     onChange={(e) => setNewProdCat(e.target.value)}
                     className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
@@ -1033,6 +1202,42 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
             </form>
           </div>
         </div>
+      )}
+
+      {/* Confirmation Modal for Recipe Deletion */}
+      <ConfirmModal
+        isOpen={!!recipeToDelete}
+        title="Excluir Ficha Técnica"
+        message={
+          recipeToDelete
+            ? `Deseja realmente remover a ficha técnica do produto "${recipeToDelete.name}"? Todos os vínculos e custos calculados serão excluídos.`
+            : ''
+        }
+        confirmLabel="Sim, Excluir Ficha"
+        onConfirm={() => {
+          if (recipeToDelete) {
+            onDeleteProduct(recipeToDelete.id);
+            if (selectedProduct?.id === recipeToDelete.id) {
+              setSelectedProduct(null);
+            }
+            setRecipeToDelete(null);
+          }
+        }}
+        onCancel={() => setRecipeToDelete(null)}
+      />
+
+      {/* Generic Confirmation Modal for Alterations and Inclusions */}
+      {genericConfirm && (
+        <ConfirmModal
+          isOpen={genericConfirm.isOpen}
+          title={genericConfirm.title}
+          message={genericConfirm.message}
+          variant={genericConfirm.variant}
+          confirmLabel={genericConfirm.confirmLabel}
+          cancelLabel={genericConfirm.cancelLabel}
+          onConfirm={genericConfirm.onConfirm}
+          onCancel={() => setGenericConfirm(null)}
+        />
       )}
     </div>
   );

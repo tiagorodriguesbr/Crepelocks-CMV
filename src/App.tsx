@@ -4,6 +4,7 @@ import {
   loadInitialState,
   saveStateToLocal,
   syncStateToFirebase,
+  replicateStoreData,
   MarkupConfig,
 } from './services/storage';
 import {
@@ -23,7 +24,9 @@ import { IngredientsView } from './components/IngredientsView';
 import { UsersAndAuditView } from './components/UsersAndAuditView';
 import { ImportModal } from './components/ImportModal';
 import { TwoFactorModal } from './components/TwoFactorModal';
-import { CheckCircle, AlertCircle } from 'lucide-react';
+import { CategoryManagerModal } from './components/CategoryManagerModal';
+import { StoreReplicationModal } from './components/StoreReplicationModal';
+import { CheckCircle, AlertCircle, Copy, Tag } from 'lucide-react';
 
 export default function App() {
   const [appState, setAppState] = useState<AppState>(loadInitialState);
@@ -31,6 +34,8 @@ export default function App() {
   const [currentTab, setCurrentTab] = useState<string>('pricing');
   const [isDarkMode, setIsDarkMode] = useState<boolean>(false);
   const [isImportModalOpen, setIsImportModalOpen] = useState<boolean>(false);
+  const [isCategoryModalOpen, setIsCategoryModalOpen] = useState<boolean>(false);
+  const [isReplicationModalOpen, setIsReplicationModalOpen] = useState<boolean>(false);
   const [notification, setNotification] = useState<{
     msg: string;
     type: 'success' | 'error' | 'info';
@@ -136,6 +141,7 @@ export default function App() {
           products: s.products,
           subRecipes: s.subRecipes,
           markupConfig: s.markupConfig,
+          categories: s.categories,
         },
       };
 
@@ -148,6 +154,7 @@ export default function App() {
         products: target.products,
         subRecipes: target.subRecipes,
         markupConfig: target.markupConfig,
+        categories: target.categories || s.categories,
       };
     });
     showToast(`Loja ativa alterada para "${appState.stores[storeId]?.name || storeId}".`);
@@ -164,6 +171,7 @@ export default function App() {
         products: JSON.parse(JSON.stringify(s.products)),
         subRecipes: JSON.parse(JSON.stringify(s.subRecipes)),
         markupConfig: JSON.parse(JSON.stringify(s.markupConfig)),
+        categories: JSON.parse(JSON.stringify(s.categories)),
       };
 
       const updatedStores = {
@@ -175,6 +183,7 @@ export default function App() {
           products: s.products,
           subRecipes: s.subRecipes,
           markupConfig: s.markupConfig,
+          categories: s.categories,
         },
         [newStoreId]: replicatedStore,
       };
@@ -187,10 +196,73 @@ export default function App() {
         products: replicatedStore.products,
         subRecipes: replicatedStore.subRecipes,
         markupConfig: replicatedStore.markupConfig,
+        categories: replicatedStore.categories,
       };
     });
     addAuditEntry('LOJA_CRIADA' as any, 'Loja' as any, storeName, 'Nova loja criada com replicação completa de dados');
     showToast(`Loja "${storeName}" criada e replicada com sucesso!`);
+  };
+
+  const handleReplicateStore = (
+    targetStoreId: string,
+    modules: {
+      products: boolean;
+      ingredients: boolean;
+      subRecipes: boolean;
+      markupConfig: boolean;
+      categories: boolean;
+    }
+  ) => {
+    const targetName = appState.stores[targetStoreId]?.name || targetStoreId;
+    with2FA(`Replicar dados para ${targetName}`, () => {
+      const next = replicateStoreData(appState, appState.currentStoreId, targetStoreId, modules);
+      setAppState(next);
+      showToast(`Dados replicados com sucesso para ${targetName}!`);
+    });
+  };
+
+  // Category Management Handlers
+  const handleAddCategory = (categoryName: string) => {
+    with2FA(`Cadastrar nova categoria "${categoryName}"`, () => {
+      updateStateAndPersist((s) => ({
+        ...s,
+        categories: [...s.categories, categoryName],
+      }));
+      addAuditEntry('FICHA_CRIADA' as any, 'Categoria' as any, categoryName, 'Nova categoria cadastrada');
+      showToast(`Categoria "${categoryName}" cadastrada com sucesso!`);
+    });
+  };
+
+  const handleRenameCategory = (oldName: string, newName: string) => {
+    with2FA(`Renomear categoria "${oldName}" para "${newName}"`, () => {
+      updateStateAndPersist((s) => ({
+        ...s,
+        categories: s.categories.map((c) => (c === oldName ? newName : c)),
+        products: s.products.map((p) => ({
+          ...p,
+          classification: p.classification === oldName ? newName : p.classification,
+          category: p.category === oldName ? newName : p.category,
+        })),
+      }));
+      addAuditEntry(
+        'FICHA_EDITADA' as any,
+        'Categoria' as any,
+        `${oldName} ➔ ${newName}`,
+        'Categoria renomeada em produtos e filtros'
+      );
+      showToast(`Categoria renomeada para "${newName}" com sucesso!`);
+    });
+  };
+
+  const handleDeleteCategory = (categoryName: string) => {
+    with2FA(`Excluir categoria "${categoryName}"`, () => {
+      updateStateAndPersist((s) => ({
+        ...s,
+        categories: s.categories.filter((c) => c !== categoryName),
+      }));
+      addAuditEntry('FICHA_EDITADA' as any, 'Categoria' as any, categoryName, 'Categoria removida');
+      showToast(`Categoria "${categoryName}" removida.`);
+    });
   };
 
   // Switch User handler
@@ -516,6 +588,7 @@ export default function App() {
         currentStoreId={appState.currentStoreId}
         onSelectStore={handleSelectStore}
         onAddStore={handleAddStore}
+        onOpenReplication={() => setIsReplicationModalOpen(true)}
         isDarkMode={isDarkMode}
         setIsDarkMode={handleToggleTheme}
         isOnline={appState.isOnline}
@@ -532,7 +605,7 @@ export default function App() {
       <div className="flex-1 lg:pl-64 flex flex-col min-w-0 transition-all duration-200">
         <main className="flex-1 w-full px-4 sm:px-6 lg:px-8 py-5">
           {/* Active Store Indicator Bar */}
-          <div className="mb-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2 flex items-center justify-between shadow-2xs">
+          <div className="mb-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 shadow-2xs">
             <div className="flex items-center gap-2">
               <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">
                 Unidade em Edição:
@@ -541,16 +614,43 @@ export default function App() {
                 📍 {appState.stores[appState.currentStoreId]?.name || appState.currentStoreId}
               </span>
             </div>
-            <div className="text-[11px] text-slate-400">
-              {canEdit ? (
-                <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
-                  ● Perfil: Edição Completa
-                </span>
-              ) : (
-                <span className="text-amber-600 dark:text-amber-400 font-semibold">
-                  ● Perfil: Somente Visualização
-                </span>
+
+            <div className="flex items-center gap-2">
+              {canEdit && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setIsCategoryModalOpen(true)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition cursor-pointer"
+                    title="Cadastrar, renomear e organizar categorias"
+                  >
+                    <Tag className="w-3.5 h-3.5 text-amber-500" />
+                    <span>Categorias</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setIsReplicationModalOpen(true)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 transition shadow-xs cursor-pointer"
+                    title="Replicar fichas, insumos ou markup desta loja para outra filial"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>Replicar para Outra Loja</span>
+                  </button>
+                </>
               )}
+
+              <div className="text-[11px] text-slate-400 pl-2 border-l border-slate-200 dark:border-slate-700">
+                {canEdit ? (
+                  <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
+                    ● Perfil: Edição Completa
+                  </span>
+                ) : (
+                  <span className="text-amber-600 dark:text-amber-400 font-semibold">
+                    ● Perfil: Somente Visualização
+                  </span>
+                )}
+              </div>
             </div>
           </div>
 
@@ -561,6 +661,8 @@ export default function App() {
               ingredients={appState.ingredients}
               subRecipes={appState.subRecipes}
               markupConfig={appState.markupConfig}
+              categories={appState.categories}
+              onOpenCategoryManager={() => setIsCategoryModalOpen(true)}
               onUpdateProductPrice={handleUpdateProductPrice}
               onUpdateProduct={handleUpdateProduct}
               onAddProduct={handleAddProduct}
@@ -603,6 +705,8 @@ export default function App() {
               ingredients={appState.ingredients}
               subRecipes={appState.subRecipes}
               markupConfig={appState.markupConfig}
+              categories={appState.categories}
+              onOpenCategoryManager={() => setIsCategoryModalOpen(true)}
               onUpdateProduct={handleUpdateProduct}
               onAddProduct={handleAddProduct}
               onDeleteProduct={handleDeleteProduct}
@@ -674,6 +778,26 @@ export default function App() {
           onCancel={() => setPending2FA(null)}
         />
       )}
+
+      {/* Category Manager Dedicated Modal */}
+      <CategoryManagerModal
+        isOpen={isCategoryModalOpen}
+        onClose={() => setIsCategoryModalOpen(false)}
+        categories={appState.categories}
+        products={appState.products}
+        onAddCategory={handleAddCategory}
+        onRenameCategory={handleRenameCategory}
+        onDeleteCategory={handleDeleteCategory}
+      />
+
+      {/* Store 1-to-1 Replication Modal */}
+      <StoreReplicationModal
+        isOpen={isReplicationModalOpen}
+        onClose={() => setIsReplicationModalOpen(false)}
+        stores={appState.stores}
+        currentStoreId={appState.currentStoreId}
+        onReplicate={handleReplicateStore}
+      />
     </div>
   );
 }

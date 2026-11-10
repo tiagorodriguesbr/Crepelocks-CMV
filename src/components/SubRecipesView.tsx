@@ -21,6 +21,7 @@ import {
   Store,
   Zap,
 } from 'lucide-react';
+import { ConfirmModal } from './ConfirmModal';
 
 interface SubRecipesViewProps {
   subRecipes: SubRecipe[];
@@ -49,6 +50,9 @@ export const SubRecipesView: React.FC<SubRecipesViewProps> = ({
   // Full-width Landscape view: selectedSubRecipe is modal/overlay when clicked
   const [selectedSubRecipe, setSelectedSubRecipe] = useState<SubRecipe | null>(null);
 
+  // Deletion modal state replacing window.confirm
+  const [subToDelete, setSubToDelete] = useState<SubRecipe | null>(null);
+
   // Rename sub-recipe inline
   const [isEditingName, setIsEditingName] = useState(false);
   const [nameInput, setNameInput] = useState('');
@@ -75,6 +79,18 @@ export const SubRecipesView: React.FC<SubRecipesViewProps> = ({
   const [newSubPerdaGrama, setNewSubPerdaGrama] = useState<number>(600);
   const [newSubRendimento, setNewSubRendimento] = useState<number>(1400);
   const [newSubUnit, setNewSubUnit] = useState('g');
+
+  // Confirmation modal and dirty tracking states
+  const [hasUnsavedSubChanges, setHasUnsavedSubChanges] = useState<boolean>(false);
+  const [genericConfirm, setGenericConfirm] = useState<{
+    isOpen: boolean;
+    title: string;
+    message: string;
+    variant?: 'primary' | 'warning' | 'danger';
+    confirmLabel?: string;
+    cancelLabel?: string;
+    onConfirm: () => void;
+  } | null>(null);
 
   const categories = useMemo(() => {
     const set = new Set(subRecipes.map((sr) => sr.category || 'Geral'));
@@ -105,7 +121,7 @@ export const SubRecipesView: React.FC<SubRecipesViewProps> = ({
     );
   };
 
-  // Recalculate item cost or quantity
+  // Recalculate item cost or quantity in draft
   const handleItemCostChange = (itemIdx: number, newCost: number) => {
     if (!selectedSubRecipe || !canEdit) return;
     const nextItems = [...selectedSubRecipe.items];
@@ -123,7 +139,7 @@ export const SubRecipesView: React.FC<SubRecipesViewProps> = ({
       costPerUnit,
     };
     setSelectedSubRecipe(updated);
-    onUpdateSubRecipe(updated);
+    setHasUnsavedSubChanges(true);
   };
 
   const handleItemQuantityChange = (itemIdx: number, newQty: number) => {
@@ -135,10 +151,10 @@ export const SubRecipesView: React.FC<SubRecipesViewProps> = ({
       items: nextItems,
     };
     setSelectedSubRecipe(updated);
-    onUpdateSubRecipe(updated);
+    setHasUnsavedSubChanges(true);
   };
 
-  // Interactive Loss & Yield handlers
+  // Interactive Loss & Yield handlers (updates local state in real-time without interruption)
   const handlePesoBrutoChange = (newPesoBruto: number) => {
     if (!selectedSubRecipe || !canEdit) return;
     const pb = Math.max(0, newPesoBruto);
@@ -157,7 +173,7 @@ export const SubRecipesView: React.FC<SubRecipesViewProps> = ({
       costPerUnit,
     };
     setSelectedSubRecipe(updated);
-    onUpdateSubRecipe(updated);
+    setHasUnsavedSubChanges(true);
   };
 
   const handlePerdaGramaChange = (newPerdaGrama: number) => {
@@ -179,7 +195,7 @@ export const SubRecipesView: React.FC<SubRecipesViewProps> = ({
       costPerUnit,
     };
     setSelectedSubRecipe(updated);
-    onUpdateSubRecipe(updated);
+    setHasUnsavedSubChanges(true);
   };
 
   const handlePerdaPercentualChange = (newPct: number) => {
@@ -201,7 +217,7 @@ export const SubRecipesView: React.FC<SubRecipesViewProps> = ({
       costPerUnit,
     };
     setSelectedSubRecipe(updated);
-    onUpdateSubRecipe(updated);
+    setHasUnsavedSubChanges(true);
   };
 
   const handleRendimentoChange = (newRend: number) => {
@@ -223,7 +239,7 @@ export const SubRecipesView: React.FC<SubRecipesViewProps> = ({
       costPerUnit,
     };
     setSelectedSubRecipe(updated);
-    onUpdateSubRecipe(updated);
+    setHasUnsavedSubChanges(true);
   };
 
   const handleSyncWithRawItems = () => {
@@ -247,27 +263,62 @@ export const SubRecipesView: React.FC<SubRecipesViewProps> = ({
       costPerUnit,
     };
     setSelectedSubRecipe(updated);
-    onUpdateSubRecipe(updated);
+    setHasUnsavedSubChanges(true);
+  };
+
+  // Explicit Save button with confirmation for subrecipe modifications
+  const handlePromptSaveSubRecipe = () => {
+    if (!selectedSubRecipe || !canEdit) return;
+    const costKg =
+      selectedSubRecipe.unit === 'g' || selectedSubRecipe.unit === 'ml'
+        ? selectedSubRecipe.costPerUnit * 1000
+        : selectedSubRecipe.costPerUnit;
+
+    setGenericConfirm({
+      isOpen: true,
+      title: 'Salvar Alterações na Receita',
+      message: `Deseja confirmar e salvar as alterações na receita "${selectedSubRecipe.name}"?\n- Rendimento pós-preparo: ${selectedSubRecipe.rendimento} ${selectedSubRecipe.unit}\n- Custo final calculado: R$ ${costKg.toFixed(2)}/${selectedSubRecipe.unit === 'g' ? 'kg' : selectedSubRecipe.unit}`,
+      variant: 'primary',
+      confirmLabel: 'Confirmar e Salvar',
+      onConfirm: () => {
+        onUpdateSubRecipe(selectedSubRecipe);
+        setHasUnsavedSubChanges(false);
+        setGenericConfirm(null);
+      },
+    });
   };
 
   const handleRemoveItem = (itemIdx: number) => {
     if (!selectedSubRecipe || !canEdit) return;
-    const nextItems = selectedSubRecipe.items.filter((_, idx) => idx !== itemIdx);
-    const totalCost = Number(nextItems.reduce((acc, it) => acc + it.cost, 0).toFixed(2));
-    const costPerUnit =
-      selectedSubRecipe.rendimento > 0
-        ? Number((totalCost / selectedSubRecipe.rendimento).toFixed(4))
-        : 0;
+    const targetItem = selectedSubRecipe.items[itemIdx];
+    setGenericConfirm({
+      isOpen: true,
+      title: 'Remover Insumo da Receita',
+      message: `Deseja realmente remover o insumo "${targetItem?.ingredientName || 'selecionado'}" desta receita?`,
+      variant: 'danger',
+      confirmLabel: 'Sim, Remover',
+      onConfirm: () => {
+        const nextItems = selectedSubRecipe.items.filter((_, idx) => idx !== itemIdx);
+        const totalCost = Number(nextItems.reduce((acc, it) => acc + it.cost, 0).toFixed(2));
+        const costPerUnit =
+          selectedSubRecipe.rendimento > 0
+            ? Number((totalCost / selectedSubRecipe.rendimento).toFixed(4))
+            : 0;
 
-    const updated: SubRecipe = {
-      ...selectedSubRecipe,
-      items: nextItems,
-      totalCost,
-      costPerUnit,
-    };
-    setSelectedSubRecipe(updated);
-    onUpdateSubRecipe(updated);
+        const updated: SubRecipe = {
+          ...selectedSubRecipe,
+          items: nextItems,
+          totalCost,
+          costPerUnit,
+        };
+        setSelectedSubRecipe(updated);
+        onUpdateSubRecipe(updated);
+        setHasUnsavedSubChanges(false);
+        setGenericConfirm(null);
+      },
+    });
   };
+
 
   // When an ingredient from the Base de Custos is selected, auto-fill unit & compute item cost
   const handleSelectBaseIngredient = (ingId: string) => {
@@ -294,34 +345,50 @@ export const SubRecipesView: React.FC<SubRecipesViewProps> = ({
     e.preventDefault();
     if (!selectedSubRecipe || !newItemName) return;
 
-    const newItem: SubRecipeItem = {
-      ingredientName: newItemName,
-      unit: newItemUnit,
-      quantity: newItemQuantity,
-      cost: newItemCost,
-    };
+    const ingName = newItemName;
+    const ingUnit = newItemUnit;
+    const ingQty = newItemQuantity;
+    const ingCost = newItemCost;
 
-    const nextItems = [...selectedSubRecipe.items, newItem];
-    const totalCost = Number(nextItems.reduce((acc, it) => acc + it.cost, 0).toFixed(2));
-    const costPerUnit =
-      selectedSubRecipe.rendimento > 0
-        ? Number((totalCost / selectedSubRecipe.rendimento).toFixed(4))
-        : 0;
+    setGenericConfirm({
+      isOpen: true,
+      title: 'Incluir Insumo na Batelada',
+      message: `Confirmar inclusão de "${ingName}" (${ingQty}${ingUnit} - R$ ${ingCost.toFixed(2)}) na receita "${selectedSubRecipe.name}"?`,
+      variant: 'primary',
+      confirmLabel: 'Confirmar Inclusão',
+      onConfirm: () => {
+        const newItem: SubRecipeItem = {
+          ingredientName: ingName,
+          unit: ingUnit,
+          quantity: ingQty,
+          cost: ingCost,
+        };
 
-    const updated: SubRecipe = {
-      ...selectedSubRecipe,
-      items: nextItems,
-      totalCost,
-      costPerUnit,
-    };
+        const nextItems = [...selectedSubRecipe.items, newItem];
+        const totalCost = Number(nextItems.reduce((acc, it) => acc + it.cost, 0).toFixed(2));
+        const costPerUnit =
+          selectedSubRecipe.rendimento > 0
+            ? Number((totalCost / selectedSubRecipe.rendimento).toFixed(4))
+            : 0;
 
-    setSelectedSubRecipe(updated);
-    onUpdateSubRecipe(updated);
-    setIsAddingItem(false);
-    setSelectedIngredientId('');
-    setNewItemName('');
-    setNewItemCost(5.0);
-    setNewItemQuantity(100);
+        const updated: SubRecipe = {
+          ...selectedSubRecipe,
+          items: nextItems,
+          totalCost,
+          costPerUnit,
+        };
+
+        setSelectedSubRecipe(updated);
+        onUpdateSubRecipe(updated);
+        setIsAddingItem(false);
+        setSelectedIngredientId('');
+        setNewItemName('');
+        setNewItemCost(5.0);
+        setNewItemQuantity(100);
+        setHasUnsavedSubChanges(false);
+        setGenericConfirm(null);
+      },
+    });
   };
 
   // Products linked to this sub-recipe
@@ -333,7 +400,7 @@ export const SubRecipesView: React.FC<SubRecipesViewProps> = ({
     );
   }, [selectedSubRecipe, products]);
 
-  // Link or unlink this sub-recipe to a product with target ficha
+  // Link or unlink this sub-recipe to a product with confirmation
   const handleToggleProductLink = (product: Product, specificFicha?: 'all' | 'delivery' | 'loja' | 'express') => {
     if (!selectedSubRecipe || !onUpdateProduct || !canEdit) return;
     const nameNorm = selectedSubRecipe.name.toLowerCase().trim();
@@ -348,64 +415,109 @@ export const SubRecipesView: React.FC<SubRecipesViewProps> = ({
       return fichaToUse === 'all' ? true : itChan === fichaToUse || itChan === 'all';
     });
 
-    if (existingIndex >= 0) {
-      // Unlink
-      const nextItems = product.items.filter((_, idx) => idx !== existingIndex);
-      onUpdateProduct({ ...product, items: nextItems });
-    } else {
-      // Link with current sub-recipe cost, specified grams and target channel
-      const cost = Number((selectedSubRecipe.costPerUnit * linkingGrams).toFixed(4));
-      const newItem = {
-        ingredientId: selectedSubRecipe.id,
-        ingredientName: selectedSubRecipe.name,
-        weight: linkingGrams,
-        unit: selectedSubRecipe.unit,
-        cost,
-        channel: fichaToUse,
-      };
-      onUpdateProduct({ ...product, items: [...product.items, newItem] });
-    }
+    const isLinking = existingIndex < 0;
+    const fichaLabels = {
+      all: 'Todas as Fichas',
+      delivery: 'Ficha Delivery',
+      loja: 'Ficha Loja Padrão',
+      express: 'Ficha Express',
+    };
+
+    setGenericConfirm({
+      isOpen: true,
+      title: isLinking ? 'Vincular Receita ao Crepe' : 'Desvincular Receita',
+      message: isLinking
+        ? `Deseja vincular a receita "${selectedSubRecipe.name}" (${linkingGrams}${selectedSubRecipe.unit}) ao produto "${product.name}" na ${fichaLabels[fichaToUse]}?`
+        : `Deseja desvincular a receita "${selectedSubRecipe.name}" do produto "${product.name}"?`,
+      variant: isLinking ? 'primary' : 'danger',
+      confirmLabel: isLinking ? 'Confirmar Vínculo' : 'Sim, Desvincular',
+      onConfirm: () => {
+        if (!isLinking) {
+          const nextItems = product.items.filter((_, idx) => idx !== existingIndex);
+          onUpdateProduct({ ...product, items: nextItems });
+        } else {
+          const cost = Number((selectedSubRecipe.costPerUnit * linkingGrams).toFixed(4));
+          const newItem = {
+            ingredientId: selectedSubRecipe.id,
+            ingredientName: selectedSubRecipe.name,
+            weight: linkingGrams,
+            unit: selectedSubRecipe.unit,
+            cost,
+            channel: fichaToUse,
+          };
+          onUpdateProduct({ ...product, items: [...product.items, newItem] });
+        }
+        setGenericConfirm(null);
+      },
+    });
   };
 
   const handleCreateNewSubRecipe = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newSubName.trim()) return;
 
+    const createdName = newSubName.trim().toUpperCase();
     const pb = newSubPesoBruto > 0 ? newSubPesoBruto : 2000;
     const perda = newSubPerdaGrama >= 0 ? newSubPerdaGrama : Math.max(0, pb - newSubRendimento);
     const rend = newSubRendimento > 0 ? newSubRendimento : Math.max(1, pb - perda);
     const perdaPct = pb > 0 ? Number(((perda / pb) * 100).toFixed(1)) : 0;
 
-    const created: SubRecipe = {
-      id: `sub_${Date.now()}`,
-      name: newSubName.trim().toUpperCase(),
-      category: newSubCat.trim() || 'Recheios Salgados',
-      unit: newSubUnit,
-      pesoBruto: pb,
-      perdaGrama: perda,
-      perdaPercentual: perdaPct,
-      rendimento: rend,
-      totalCost: 0,
-      costPerUnit: 0,
-      items: [],
-    };
+    setGenericConfirm({
+      isOpen: true,
+      title: 'Cadastrar Nova Receita Base',
+      message: `Confirmar cadastro da nova receita "${createdName}" (Rendimento: ${rend}${newSubUnit})?`,
+      variant: 'primary',
+      confirmLabel: 'Confirmar Cadastro',
+      onConfirm: () => {
+        const created: SubRecipe = {
+          id: `sub_${Date.now()}`,
+          name: createdName,
+          category: newSubCat.trim() || 'Recheios Salgados',
+          unit: newSubUnit,
+          pesoBruto: pb,
+          perdaGrama: perda,
+          perdaPercentual: perdaPct,
+          rendimento: rend,
+          totalCost: 0,
+          costPerUnit: 0,
+          items: [],
+        };
 
-    onAddSubRecipe(created);
-    setSelectedSubRecipe(created);
-    setIsCreatingNew(false);
-    setNewSubName('');
+        onAddSubRecipe(created);
+        setSelectedSubRecipe(created);
+        setIsCreatingNew(false);
+        setNewSubName('');
+        setGenericConfirm(null);
+      },
+    });
   };
 
   const saveRenamedSubRecipe = () => {
     if (!selectedSubRecipe || !nameInput.trim()) return;
-    const updated = {
-      ...selectedSubRecipe,
-      name: nameInput.trim().toUpperCase(),
-    };
-    setSelectedSubRecipe(updated);
-    onUpdateSubRecipe(updated);
-    setIsEditingName(false);
+    const newName = nameInput.trim().toUpperCase();
+    if (newName === selectedSubRecipe.name) {
+      setIsEditingName(false);
+      return;
+    }
+    setGenericConfirm({
+      isOpen: true,
+      title: 'Renomear Receita Base',
+      message: `Confirmar alteração do nome da receita de "${selectedSubRecipe.name}" para "${newName}"?`,
+      variant: 'warning',
+      confirmLabel: 'Sim, Renomear',
+      onConfirm: () => {
+        const updated = {
+          ...selectedSubRecipe,
+          name: newName,
+        };
+        setSelectedSubRecipe(updated);
+        onUpdateSubRecipe(updated);
+        setIsEditingName(false);
+        setGenericConfirm(null);
+      },
+    });
   };
+
 
   return (
     <div className="space-y-6">
@@ -668,12 +780,7 @@ export const SubRecipesView: React.FC<SubRecipesViewProps> = ({
 
                 {canEdit && (
                   <button
-                    onClick={() => {
-                      if (confirm(`Excluir o cálculo da receita "${selectedSubRecipe.name}"?`)) {
-                        onDeleteSubRecipe(selectedSubRecipe.id);
-                        setSelectedSubRecipe(null);
-                      }
-                    }}
+                    onClick={() => setSubToDelete(selectedSubRecipe)}
                     className="p-2 text-slate-400 hover:text-rose-500 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/30 transition cursor-pointer"
                     title="Excluir Receita"
                   >
@@ -969,16 +1076,62 @@ export const SubRecipesView: React.FC<SubRecipesViewProps> = ({
             </div>
 
             {/* Modal Footer */}
-            <div className="flex items-center justify-between pt-4 border-t border-slate-200 dark:border-slate-800 shrink-0">
-              <span className="text-xs text-slate-400">
-                O custo calculado alimenta automaticamente todos os crepes vinculados.
-              </span>
-              <button
-                onClick={() => setSelectedSubRecipe(null)}
-                className="px-5 py-2 text-xs font-bold rounded-xl bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 hover:opacity-90 cursor-pointer"
-              >
-                Concluir Visualização
-              </button>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-4 border-t border-slate-200 dark:border-slate-800 shrink-0">
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-slate-400">
+                  {hasUnsavedSubChanges ? (
+                    <span className="text-amber-500 font-semibold flex items-center gap-1">
+                      ● Alterações na receita pendentes de confirmação.
+                    </span>
+                  ) : (
+                    <span>O custo calculado alimenta automaticamente todos os crepes vinculados.</span>
+                  )}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2">
+                {canEdit && (
+                  <button
+                    type="button"
+                    onClick={handlePromptSaveSubRecipe}
+                    className={`px-4 py-2 text-xs font-bold rounded-xl transition cursor-pointer shadow-xs flex items-center gap-1.5 ${
+                      hasUnsavedSubChanges
+                        ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 animate-pulse'
+                        : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200'
+                    }`}
+                  >
+                    <Check className="w-4 h-4" />
+                    <span>Salvar Alterações na Receita</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (hasUnsavedSubChanges) {
+                      setGenericConfirm({
+                        isOpen: true,
+                        title: 'Alterações Não Salvas',
+                        message: `Você fez alterações na receita "${selectedSubRecipe.name}" que ainda não foram salvas. Deseja salvá-las agora?`,
+                        variant: 'warning',
+                        confirmLabel: 'Salvar e Concluir',
+                        cancelLabel: 'Descartar e Sair',
+                        onConfirm: () => {
+                          onUpdateSubRecipe(selectedSubRecipe);
+                          setHasUnsavedSubChanges(false);
+                          setSelectedSubRecipe(null);
+                          setGenericConfirm(null);
+                        },
+                      });
+                    } else {
+                      setSelectedSubRecipe(null);
+                    }
+                  }}
+                  className="px-5 py-2 text-xs font-bold rounded-xl bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 hover:opacity-90 cursor-pointer"
+                >
+                  Concluir Visualização
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -1490,6 +1643,42 @@ export const SubRecipesView: React.FC<SubRecipesViewProps> = ({
             </form>
           </div>
         </div>
+      )}
+
+      {/* Confirmation Modal for SubRecipe Deletion */}
+      <ConfirmModal
+        isOpen={!!subToDelete}
+        title="Excluir Receita / Base"
+        message={
+          subToDelete
+            ? `Deseja realmente remover o cálculo da receita "${subToDelete.name}"? As fichas técnicas que utilizam esta base terão seus custos recalculados sem ela.`
+            : ''
+        }
+        confirmLabel="Sim, Excluir Receita"
+        onConfirm={() => {
+          if (subToDelete) {
+            onDeleteSubRecipe(subToDelete.id);
+            if (selectedSubRecipe?.id === subToDelete.id) {
+              setSelectedSubRecipe(null);
+            }
+            setSubToDelete(null);
+          }
+        }}
+        onCancel={() => setSubToDelete(null)}
+      />
+
+      {/* Generic Confirmation Modal for Alterations and Inclusions */}
+      {genericConfirm && (
+        <ConfirmModal
+          isOpen={genericConfirm.isOpen}
+          title={genericConfirm.title}
+          message={genericConfirm.message}
+          variant={genericConfirm.variant}
+          confirmLabel={genericConfirm.confirmLabel}
+          cancelLabel={genericConfirm.cancelLabel}
+          onConfirm={genericConfirm.onConfirm}
+          onCancel={() => setGenericConfirm(null)}
+        />
       )}
     </div>
   );
