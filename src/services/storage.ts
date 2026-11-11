@@ -240,12 +240,12 @@ export const INITIAL_STORES: { id: string; name: string }[] = [
   { id: 'urca', name: 'Urca' },
 ];
 
-const STORAGE_KEYS = {
-  STORES_DATA: 'crepelocks_stores_data_v4',
-  CURRENT_STORE_ID: 'crepelocks_current_store_id_v4',
-  USERS: 'crepelocks_users_v4',
-  CURRENT_USER: 'crepelocks_current_user_v4',
-  AUDIT_LOGS: 'crepelocks_audit_logs_v4',
+export const STORAGE_KEYS = {
+  STORES_DATA: 'crepelocks_stores_data_v5',
+  CURRENT_STORE_ID: 'crepelocks_current_store_id_v5',
+  USERS: 'crepelocks_users_v5',
+  CURRENT_USER: 'crepelocks_current_user_v5',
+  AUDIT_LOGS: 'crepelocks_audit_logs_v5',
 };
 
 export interface AppState {
@@ -331,8 +331,24 @@ export function loadInitialState(): AppState {
   }
 
   const activeStore = stores[currentStoreId] || stores[Object.keys(stores)[0]];
-  const users = getLocal<SystemUser[]>(STORAGE_KEYS.USERS, INITIAL_USERS);
-  const currentUser = getLocal<SystemUser | null>(STORAGE_KEYS.CURRENT_USER, INITIAL_USERS[0]);
+  let users = getLocal<SystemUser[]>(STORAGE_KEYS.USERS, INITIAL_USERS);
+  // Ensure default master and admin users exist and have correct roles
+  if (!users || users.length === 0 || !users.some((u) => u.role === 'admin_master')) {
+    users = INITIAL_USERS;
+    setLocal(STORAGE_KEYS.USERS, users);
+  }
+
+  let currentUser = getLocal<SystemUser | null>(STORAGE_KEYS.CURRENT_USER, null);
+  if (currentUser) {
+    const verified = users.find((u) => u.id === currentUser?.id || u.email.toLowerCase() === currentUser?.email.toLowerCase());
+    if (verified) {
+      currentUser = verified;
+    } else {
+      currentUser = null;
+      setLocal(STORAGE_KEYS.CURRENT_USER, null);
+    }
+  }
+
   const auditLogs = getLocal<AuditLog[]>(STORAGE_KEYS.AUDIT_LOGS, INITIAL_AUDIT_LOGS);
 
   // Collect active store categories ensuring default coverage

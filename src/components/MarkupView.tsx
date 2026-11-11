@@ -5,6 +5,7 @@ import {
   calculateCardMarkup,
   DEFAULT_MARKUP_CONFIG,
 } from '../services/storage';
+import { ConfirmModal } from './ConfirmModal';
 import {
   Calculator,
   Truck,
@@ -44,6 +45,13 @@ export const MarkupView: React.FC<MarkupViewProps> = ({
   );
 
   const [appliedFeedback, setAppliedFeedback] = useState<string | null>(null);
+  const [genericConfirm, setGenericConfirm] = useState<{
+    title: string;
+    message: string;
+    confirmLabel?: string;
+    variant?: 'danger' | 'warning' | 'primary';
+    action: () => void;
+  } | null>(null);
 
   useEffect(() => {
     if (markupConfig.cards) setCards(markupConfig.cards);
@@ -150,19 +158,35 @@ export const MarkupView: React.FC<MarkupViewProps> = ({
     cardTitle: string,
     markup: number
   ) => {
-    if (onApplyMarkupToPricing) {
-      onApplyMarkupToPricing(channel, markup);
-      setAppliedFeedback(`${cardTitle} (Markup ${markup.toFixed(2)}) aplicado na Precificação!`);
-      setTimeout(() => setAppliedFeedback(null), 3500);
-    }
+    if (!onApplyMarkupToPricing) return;
+    const channelName = channel === 'delivery' ? 'Delivery (iFood)' : 'Loja Física';
+    setGenericConfirm({
+      title: 'Aplicar Markup na Precificação',
+      message: `Deseja aplicar o Markup de ${markup.toFixed(2)} (${cardTitle}) para todos os produtos do canal ${channelName}?`,
+      confirmLabel: 'Sim, Aplicar Markup',
+      variant: 'primary',
+      action: () => {
+        onApplyMarkupToPricing(channel, markup);
+        setAppliedFeedback(`${cardTitle} (Markup ${markup.toFixed(2)}) aplicado na Precificação!`);
+        setTimeout(() => setAppliedFeedback(null), 3500);
+      },
+    });
   };
 
   const handleResetDefaults = () => {
-    setCards(DEFAULT_MARKUP_CONFIG.cards);
-    setKitViagemCost(1.69);
-    setEmbalagemLojaCost(0.27);
-    setRoundingRule('half');
-    onUpdateMarkupConfig(DEFAULT_MARKUP_CONFIG);
+    setGenericConfirm({
+      title: 'Restaurar Parâmetros Padrão',
+      message: 'Deseja restaurar todas as taxas, comissões e markups do Crepelocks para os valores de fábrica recomendados?',
+      confirmLabel: 'Sim, Restaurar',
+      variant: 'warning',
+      action: () => {
+        setCards(DEFAULT_MARKUP_CONFIG.cards);
+        setKitViagemCost(1.69);
+        setEmbalagemLojaCost(0.27);
+        setRoundingRule('half');
+        onUpdateMarkupConfig(DEFAULT_MARKUP_CONFIG);
+      },
+    });
   };
 
   const cardList: {
@@ -537,6 +561,23 @@ export const MarkupView: React.FC<MarkupViewProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Confirmation Modal */}
+      {genericConfirm && (
+        <ConfirmModal
+          isOpen={true}
+          title={genericConfirm.title}
+          message={genericConfirm.message}
+          confirmLabel={genericConfirm.confirmLabel || 'Confirmar'}
+          variant={genericConfirm.variant || 'primary'}
+          onConfirm={() => {
+            const act = genericConfirm.action;
+            setGenericConfirm(null);
+            act();
+          }}
+          onCancel={() => setGenericConfirm(null)}
+        />
+      )}
     </div>
   );
 };

@@ -17,8 +17,13 @@ import {
   Menu,
   X,
   ChevronRight,
+  LogOut,
+  ShieldCheck,
+  Store,
+  KeyRound,
 } from 'lucide-react';
 import { SystemUser } from '../data/initialData';
+import { ConfirmModal } from './ConfirmModal';
 
 interface SidebarProps {
   currentTab: string;
@@ -37,7 +42,7 @@ interface SidebarProps {
   onExportExcel: () => void;
   onExportPdf: () => void;
   currentUser: SystemUser | null;
-  onSwitchUser: () => void;
+  onLogout: () => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -57,11 +62,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onExportExcel,
   onExportPdf,
   currentUser,
-  onSwitchUser,
+  onLogout,
 }) => {
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [isAddingStoreModal, setIsAddingStoreModal] = useState(false);
   const [newStoreInput, setNewStoreInput] = useState('');
+  const [confirmStoreName, setConfirmStoreName] = useState<string | null>(null);
+
+  const isMaster = currentUser?.role === 'admin_master';
+  const isAdmin = currentUser?.role === 'admin';
+  const isFranqueado = currentUser?.role === 'franqueado';
 
   const navItems = [
     {
@@ -98,12 +108,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
       description: 'Preço por Kg / Unidade',
       icon: Wheat,
     },
-    {
-      id: 'users',
-      label: 'Acessos & Auditoria',
-      description: 'Controle de Usuários',
-      icon: Users,
-    },
+    // Only Administrador Master can view and manage user accesses and audit logs
+    ...(isMaster
+      ? [
+          {
+            id: 'users',
+            label: 'Acessos & Auditoria',
+            description: 'Controle de Usuários',
+            icon: Users,
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -192,10 +207,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
               ? stores
               : stores.filter((s) => s.id === currentUser.storeAccess);
 
-          const canAddStore =
-            (currentUser?.role === 'admin' || currentUser?.role === 'gerente') &&
-            (!currentUser?.storeAccess || currentUser.storeAccess === 'all') &&
-            onAddStore;
+          // User role rules: Only Admin Master can create new stores or replicate data across stores
+          const canAddStore = isMaster && onAddStore;
+          const canReplicate = isMaster && onOpenReplication;
 
           return (
             <div className="px-3 pt-3">
@@ -205,11 +219,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     Loja Ativa
                   </span>
                   <div className="flex items-center gap-2">
-                    {onOpenReplication && (
+                    {canReplicate && (
                       <button
                         onClick={onOpenReplication}
                         className="text-[10px] font-bold text-slate-500 hover:text-amber-600 dark:hover:text-amber-400 hover:underline cursor-pointer"
-                        title="Replicar dados para outra loja"
+                        title="Replicar dados para outra loja (Exclusivo Master)"
                       >
                         Replicar
                       </button>
@@ -359,31 +373,53 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </div>
           </div>
 
-          {/* Current User Bar */}
+          {/* Current User Bar & Logout */}
           {currentUser && (
-            <button
-              onClick={onSwitchUser}
-              className="w-full p-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-between text-left hover:border-amber-500 transition shadow-2xs"
-            >
+            <div className="p-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-between text-left shadow-2xs">
               <div className="flex items-center gap-2 min-w-0">
-                <div className="w-7 h-7 rounded-lg bg-amber-500 text-slate-950 flex items-center justify-center font-bold text-xs shrink-0">
-                  {currentUser.name.charAt(0)}
+                <div
+                  className={`w-7 h-7 rounded-lg flex items-center justify-center font-bold text-xs shrink-0 ${
+                    isMaster
+                      ? 'bg-amber-500 text-slate-950 font-black'
+                      : isAdmin
+                      ? 'bg-blue-600 text-white'
+                      : 'bg-emerald-600 text-white'
+                  }`}
+                >
+                  {currentUser.name.charAt(0).toUpperCase()}
                 </div>
                 <div className="min-w-0">
                   <div className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
                     {currentUser.name}
                   </div>
-                  <div className="text-[10px] text-slate-400 capitalize truncate">
-                    {currentUser.role === 'admin'
-                      ? 'Administrador (Edita tudo)'
-                      : currentUser.role === 'gerente'
-                      ? 'Gerente (Edita tudo)'
-                      : 'Visualizador (Somente Leitura)'}
+                  <div className="text-[10px] font-semibold truncate">
+                    {isMaster && (
+                      <span className="text-amber-600 dark:text-amber-400">Admin Master</span>
+                    )}
+                    {isAdmin && (
+                      <span className="text-blue-600 dark:text-blue-400">Administrador</span>
+                    )}
+                    {isFranqueado && (
+                      <span className="text-emerald-600 dark:text-emerald-400">
+                        Franqueado ({stores.find((s) => s.id === currentUser.storeAccess)?.name || 'Loja'})
+                      </span>
+                    )}
+                    {!isMaster && !isAdmin && !isFranqueado && (
+                      <span className="text-slate-400 capitalize">{currentUser.role}</span>
+                    )}
                   </div>
                 </div>
               </div>
-              <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-            </button>
+
+              <button
+                type="button"
+                onClick={onLogout}
+                title="Sair do Sistema / Encerrar Sessão"
+                className="p-1.5 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg transition cursor-pointer shrink-0"
+              >
+                <LogOut className="w-4 h-4" />
+              </button>
+            </div>
           )}
         </div>
       </aside>
@@ -403,9 +439,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               onSubmit={(e) => {
                 e.preventDefault();
                 if (newStoreInput.trim()) {
-                  onAddStore(newStoreInput.trim());
-                  setNewStoreInput('');
-                  setIsAddingStoreModal(false);
+                  setConfirmStoreName(newStoreInput.trim());
                 }
               }}
               className="space-y-4"
@@ -444,6 +478,28 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         </div>
       )}
+
+      {/* Confirm Modal for Store Creation */}
+      <ConfirmModal
+        isOpen={!!confirmStoreName}
+        title="Criar Nova Loja"
+        message={
+          confirmStoreName
+            ? `Deseja realmente criar a unidade "${confirmStoreName}"? Ela replicará toda a base atual de crepes, insumos e markups de forma independente.`
+            : ''
+        }
+        confirmLabel="Sim, Criar Loja"
+        variant="primary"
+        onConfirm={() => {
+          if (confirmStoreName && onAddStore) {
+            onAddStore(confirmStoreName);
+            setConfirmStoreName(null);
+            setNewStoreInput('');
+            setIsAddingStoreModal(false);
+          }
+        }}
+        onCancel={() => setConfirmStoreName(null)}
+      />
     </>
   );
 };

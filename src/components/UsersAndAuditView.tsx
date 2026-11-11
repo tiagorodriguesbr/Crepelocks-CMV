@@ -33,8 +33,8 @@ export const UsersAndAuditView: React.FC<UsersAndAuditViewProps> = ({
     name: '',
     email: '',
     password: '',
-    role: 'gerente' as 'admin' | 'gerente' | 'operador',
-    storeAccess: 'all' as 'all' | string,
+    role: 'franqueado' as 'admin_master' | 'admin' | 'franqueado',
+    storeAccess: (stores[0]?.id || 'all') as 'all' | string,
   });
 
   // Edit User Modal State
@@ -43,36 +43,63 @@ export const UsersAndAuditView: React.FC<UsersAndAuditViewProps> = ({
     name: '',
     email: '',
     password: '',
-    role: 'gerente' as 'admin' | 'gerente' | 'operador',
+    role: 'franqueado' as 'admin_master' | 'admin' | 'franqueado',
     storeAccess: 'all' as 'all' | string,
   });
   const [showEditPassword, setShowEditPassword] = useState(false);
   const [revealedPasswords, setRevealedPasswords] = useState<Record<string, boolean>>({});
   const [userToDelete, setUserToDelete] = useState<SystemUser | null>(null);
+  const [genericConfirm, setGenericConfirm] = useState<{
+    title: string;
+    message: string;
+    confirmLabel?: string;
+    variant?: 'danger' | 'warning' | 'primary';
+    action: () => void;
+  } | null>(null);
 
-  const isAdmin = currentUser.role === 'admin' || currentUser.role === 'gerente';
+  const isAdmin =
+    currentUser.role === 'admin_master' ||
+    currentUser.role === 'admin' ||
+    currentUser.role === 'gerente';
 
   const handleCreateUser = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newUserForm.name || !newUserForm.email) return;
+    if (!newUserForm.name.trim() || !newUserForm.email.trim()) return;
 
-    onAddUser({
+    const dataToAdd = {
       name: newUserForm.name.trim(),
       email: newUserForm.email.toLowerCase().trim(),
       password: newUserForm.password.trim() || '123456',
       role: newUserForm.role,
       storeAccess: newUserForm.storeAccess,
       twoFactorEnabled: false,
-    });
+    };
 
-    setNewUserForm({
-      name: '',
-      email: '',
-      password: '',
-      role: 'gerente',
-      storeAccess: 'all',
-    });
+    // Close user form modal so ConfirmModal displays without z-index/overlay conflict
     setIsAddUserOpen(false);
+
+    setGenericConfirm({
+      title: 'Confirmar Criação de Usuário',
+      message: `Deseja criar a conta de "${dataToAdd.name}" (${dataToAdd.email}) com o nível "${
+        dataToAdd.role === 'admin_master'
+          ? 'Administrador Master'
+          : dataToAdd.role === 'admin'
+          ? 'Administrador'
+          : 'Franqueado'
+      }"?`,
+      confirmLabel: 'Sim, Criar Conta',
+      variant: 'primary',
+      action: () => {
+        onAddUser(dataToAdd);
+        setNewUserForm({
+          name: '',
+          email: '',
+          password: '',
+          role: 'franqueado',
+          storeAccess: stores[0]?.id || 'all',
+        });
+      },
+    });
   };
 
   const startEditUser = (user: SystemUser) => {
@@ -81,7 +108,11 @@ export const UsersAndAuditView: React.FC<UsersAndAuditViewProps> = ({
       name: user.name,
       email: user.email,
       password: user.password || '',
-      role: user.role,
+      role: (user.role === 'admin_master'
+        ? 'admin_master'
+        : user.role === 'admin'
+        ? 'admin'
+        : 'franqueado') as 'admin_master' | 'admin' | 'franqueado',
       storeAccess: user.storeAccess || 'all',
     });
     setShowEditPassword(false);
@@ -91,15 +122,28 @@ export const UsersAndAuditView: React.FC<UsersAndAuditViewProps> = ({
     e.preventDefault();
     if (!editingUser || !editForm.name.trim() || !editForm.email.trim()) return;
 
-    onUpdateUser(editingUser.id, {
+    const targetId = editingUser.id;
+    const targetName = editForm.name.trim();
+    const updates = {
       name: editForm.name.trim(),
       email: editForm.email.toLowerCase().trim(),
       password: editForm.password.trim(),
       role: editForm.role,
       storeAccess: editForm.storeAccess,
-    });
+    };
 
+    // Close editing modal so ConfirmModal displays cleanly
     setEditingUser(null);
+
+    setGenericConfirm({
+      title: 'Confirmar Alterações de Usuário',
+      message: `Deseja salvar as alterações cadastrais do usuário "${targetName}" (${updates.email})?`,
+      confirmLabel: 'Sim, Salvar Alterações',
+      variant: 'primary',
+      action: () => {
+        onUpdateUser(targetId, updates);
+      },
+    });
   };
 
   const toggleRevealPassword = (userId: string) => {
@@ -275,19 +319,19 @@ export const UsersAndAuditView: React.FC<UsersAndAuditViewProps> = ({
                         {/* Role */}
                         <td className="py-3 px-3">
                           <span
-                            className={`text-xs px-2 py-0.5 rounded font-semibold uppercase ${
-                              u.role === 'admin'
-                                ? 'bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300'
-                                : u.role === 'gerente'
-                                ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300'
-                                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+                            className={`text-xs px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wide ${
+                              u.role === 'admin_master'
+                                ? 'bg-amber-100 dark:bg-amber-950/80 text-amber-800 dark:text-amber-300 ring-1 ring-amber-400/40'
+                                : u.role === 'admin'
+                                ? 'bg-blue-100 dark:bg-blue-950/80 text-blue-800 dark:text-blue-300 ring-1 ring-blue-400/40'
+                                : 'bg-emerald-100 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-300 ring-1 ring-emerald-400/40'
                             }`}
                           >
-                            {u.role === 'admin'
-                              ? 'Administrador (Edita tudo)'
-                              : u.role === 'gerente'
-                              ? 'Gerente (Edita tudo)'
-                              : 'Visualizador (Somente Leitura)'}
+                            {u.role === 'admin_master'
+                              ? 'Admin Master'
+                              : u.role === 'admin'
+                              ? 'Administrador'
+                              : 'Franqueado'}
                           </span>
                         </td>
 
@@ -300,9 +344,11 @@ export const UsersAndAuditView: React.FC<UsersAndAuditViewProps> = ({
 
                         {/* Permissions Description */}
                         <td className="py-3 px-3 text-xs text-slate-500">
-                          {u.role === 'admin' || u.role === 'gerente'
-                            ? 'Total autonomia: pode editar tudo (preços, markup, fichas e insumos)'
-                            : 'Apenas visualização: consulta preços, fichas e dados sem poder alterar'}
+                          {u.role === 'admin_master'
+                            ? 'Edita tudo, vincula lojas, replica tudo e cria acessos'
+                            : u.role === 'admin'
+                            ? 'Edita tudo de qualquer loja (sem criar acessos ou replicar)'
+                            : `Edita tudo apenas das lojas vinculadas (${storeName})`}
                         </td>
 
                         {/* 2FA Status */}
@@ -492,12 +538,19 @@ export const UsersAndAuditView: React.FC<UsersAndAuditViewProps> = ({
                 </label>
                 <select
                   value={newUserForm.role}
-                  onChange={(e) => setNewUserForm({ ...newUserForm, role: e.target.value as any })}
+                  onChange={(e) => {
+                    const nextRole = e.target.value as 'admin_master' | 'admin' | 'franqueado';
+                    setNewUserForm({
+                      ...newUserForm,
+                      role: nextRole,
+                      storeAccess: nextRole === 'franqueado' ? (stores[0]?.id || 'all') : 'all',
+                    });
+                  }}
                   className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg cursor-pointer"
                 >
-                  <option value="gerente">Gerente (Edita custos, fichas e preços)</option>
-                  <option value="operador">Visualizador (Apenas visualiza fichas e preços)</option>
-                  <option value="admin">Administrador (Acesso total)</option>
+                  <option value="admin_master">Administrador Master (Edita tudo, vincula lojas, replica e cria acessos)</option>
+                  <option value="admin">Administrador (Edita tudo de qualquer loja, sem replicar/criar acessos)</option>
+                  <option value="franqueado">Franqueado (Edita apenas lojas vinculadas)</option>
                 </select>
               </div>
 
@@ -618,12 +671,19 @@ export const UsersAndAuditView: React.FC<UsersAndAuditViewProps> = ({
                 </label>
                 <select
                   value={editForm.role}
-                  onChange={(e) => setEditForm({ ...editForm, role: e.target.value as any })}
+                  onChange={(e) => {
+                    const nextRole = e.target.value as 'admin_master' | 'admin' | 'franqueado';
+                    setEditForm({
+                      ...editForm,
+                      role: nextRole,
+                      storeAccess: nextRole === 'franqueado' && editForm.storeAccess === 'all' ? (stores[0]?.id || 'all') : editForm.storeAccess,
+                    });
+                  }}
                   className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg cursor-pointer"
                 >
-                  <option value="gerente">Gerente (Edita custos, fichas e preços)</option>
-                  <option value="operador">Visualizador (Apenas visualiza fichas e preços)</option>
-                  <option value="admin">Administrador (Acesso total)</option>
+                  <option value="admin_master">Administrador Master (Edita tudo, vincula lojas, replica e cria acessos)</option>
+                  <option value="admin">Administrador (Edita tudo de qualquer loja, sem replicar/criar acessos)</option>
+                  <option value="franqueado">Franqueado (Edita apenas lojas vinculadas)</option>
                 </select>
               </div>
 
@@ -683,6 +743,23 @@ export const UsersAndAuditView: React.FC<UsersAndAuditViewProps> = ({
         }}
         onCancel={() => setUserToDelete(null)}
       />
+
+      {/* Generic Confirmation Modal */}
+      {genericConfirm && (
+        <ConfirmModal
+          isOpen={true}
+          title={genericConfirm.title}
+          message={genericConfirm.message}
+          confirmLabel={genericConfirm.confirmLabel || 'Confirmar'}
+          variant={genericConfirm.variant || 'primary'}
+          onConfirm={() => {
+            const act = genericConfirm.action;
+            setGenericConfirm(null);
+            act();
+          }}
+          onCancel={() => setGenericConfirm(null)}
+        />
+      )}
     </div>
   );
 };

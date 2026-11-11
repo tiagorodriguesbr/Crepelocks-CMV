@@ -81,7 +81,7 @@ export interface SystemUser {
   email: string;
   password?: string;
   name: string;
-  role: 'admin' | 'gerente' | 'operador';
+  role: 'admin_master' | 'admin' | 'franqueado' | 'gerente' | 'operador';
   storeAccess?: 'all' | string; // 'all' or specific store ID (ex: 'botafogo')
   twoFactorEnabled: boolean;
   createdAt: string;
@@ -134,24 +134,37 @@ export const INITIAL_CHANNELS: ChannelSettings[] = [
 
 export const INITIAL_USERS: SystemUser[] = [
   {
-    id: 'user_admin',
+    id: 'user_master',
     email: 'admin@admin.com',
     password: 'admin',
     name: 'Administrador Master',
-    role: 'admin',
+    role: 'admin_master',
+    storeAccess: 'all',
     twoFactorEnabled: false,
     createdAt: '2026-11-04T00:00:00Z',
     lastLogin: '2026-11-04T16:30:00Z'
   },
   {
-    id: 'user_gerente',
-    email: 'gerente@crepelocks.com.br',
-    password: '123',
-    name: 'Gerente Operacional',
-    role: 'gerente',
+    id: 'user_admin',
+    email: 'admin@crepelocks.com.br',
+    password: 'admin',
+    name: 'Administrador da Rede',
+    role: 'admin',
+    storeAccess: 'all',
     twoFactorEnabled: false,
     createdAt: '2026-11-04T10:00:00Z',
     lastLogin: '2026-11-04T15:20:00Z'
+  },
+  {
+    id: 'user_franqueado',
+    email: 'botafogo@crepelocks.com.br',
+    password: '123',
+    name: 'Franqueado Botafogo',
+    role: 'franqueado',
+    storeAccess: 'botafogo',
+    twoFactorEnabled: false,
+    createdAt: '2026-11-05T10:00:00Z',
+    lastLogin: '2026-11-05T12:00:00Z'
   }
 ];
 

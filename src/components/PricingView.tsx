@@ -58,6 +58,15 @@ export const PricingView: React.FC<PricingViewProps> = ({
   // Deletion modal state replacing window.confirm
   const [productToDelete, setProductToDelete] = useState<Product | null>(null);
 
+  // Generic Confirmation modal state
+  const [genericConfirm, setGenericConfirm] = useState<{
+    title: string;
+    message: string;
+    confirmLabel?: string;
+    variant?: 'danger' | 'warning' | 'primary';
+    action: () => void;
+  } | null>(null);
+
   // Global markup input (user requested: single markup field that applies to all products)
   const [globalMarkupInput, setGlobalMarkupInput] = useState<string>('');
 
@@ -143,12 +152,22 @@ export const PricingView: React.FC<PricingViewProps> = ({
 
   const saveEditingName = (p: Product) => {
     if (!editNameVal.trim()) return;
-    onUpdateProduct({
-      ...p,
-      name: editNameVal.trim(),
-      category: editCatVal.trim() || p.category,
+    const newName = editNameVal.trim();
+    const newCat = editCatVal.trim() || p.category;
+    setGenericConfirm({
+      title: 'Confirmar Alteração do Produto',
+      message: `Deseja salvar as alterações do produto "${p.name}"?\nNovo nome: "${newName}"\nCategoria: "${newCat}"`,
+      confirmLabel: 'Sim, Salvar Alterações',
+      variant: 'primary',
+      action: () => {
+        onUpdateProduct({
+          ...p,
+          name: newName,
+          category: newCat,
+        });
+        setEditingNameId(null);
+      },
     });
-    setEditingNameId(null);
   };
 
   const applySuggested = (p: Product, suggestedPrice: number) => {
@@ -161,11 +180,20 @@ export const PricingView: React.FC<PricingViewProps> = ({
       rounded = Math.ceil(suggestedPrice);
     }
 
-    if (activeChannel === 'delivery') {
-      onUpdateProductPrice(p.id, p.storePrice, rounded, p.targetMarkup);
-    } else {
-      onUpdateProductPrice(p.id, rounded, p.ifoodPrice, p.targetMarkup);
-    }
+    const channelName = activeChannel === 'delivery' ? 'Delivery (iFood)' : 'Loja Física';
+    setGenericConfirm({
+      title: 'Confirmar Preço Sugerido',
+      message: `Deseja aplicar o preço sugerido de R$ ${rounded.toFixed(2)} para o produto "${p.name}" no canal ${channelName}?`,
+      confirmLabel: 'Sim, Aplicar Preço',
+      variant: 'primary',
+      action: () => {
+        if (activeChannel === 'delivery') {
+          onUpdateProductPrice(p.id, p.storePrice, rounded, p.targetMarkup);
+        } else {
+          onUpdateProductPrice(p.id, rounded, p.ifoodPrice, p.targetMarkup);
+        }
+      },
+    });
   };
 
   // Quick preset buttons to set global markup from cards
@@ -193,9 +221,18 @@ export const PricingView: React.FC<PricingViewProps> = ({
       targetMarkup: currentActiveMarkup,
     };
 
-    onAddProduct(created);
     setIsAddModalOpen(false);
-    setNewProductName('');
+
+    setGenericConfirm({
+      title: 'Confirmar Cadastro de Produto',
+      message: `Deseja cadastrar o produto "${created.name}"?\nCategoria: ${created.category}\nPreço Loja: R$ ${created.storePrice.toFixed(2)} | iFood: R$ ${created.ifoodPrice.toFixed(2)}`,
+      confirmLabel: 'Sim, Cadastrar Produto',
+      variant: 'primary',
+      action: () => {
+        onAddProduct(created);
+        setNewProductName('');
+      },
+    });
   };
 
   return (
@@ -689,6 +726,23 @@ export const PricingView: React.FC<PricingViewProps> = ({
         }}
         onCancel={() => setProductToDelete(null)}
       />
+
+      {/* Generic Confirmation Modal */}
+      {genericConfirm && (
+        <ConfirmModal
+          isOpen={true}
+          title={genericConfirm.title}
+          message={genericConfirm.message}
+          confirmLabel={genericConfirm.confirmLabel || 'Confirmar'}
+          variant={genericConfirm.variant || 'primary'}
+          onConfirm={() => {
+            const act = genericConfirm.action;
+            setGenericConfirm(null);
+            act();
+          }}
+          onCancel={() => setGenericConfirm(null)}
+        />
+      )}
     </div>
   );
 };

@@ -1,6 +1,0 @@
-{
-  "summary":  "Plano de implementação para: \n1. Replicação pontual de dados entre lojas (1 loja de destino por vez).\n2. Painel dedicado para criar e organizar categorias de produtos com atualização dinâmica nos filtros e buscas.\n3. Correção definitiva de exclusão de produtos e entidades substituindo o window.confirm por Modal de Confirmação In-App.",
-  "updatedAt":  "2026-11-10T18:09:44.317052695Z",
-  "requestFeedback":  true,
-  "userFacing":  true
-}

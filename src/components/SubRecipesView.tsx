@@ -416,40 +416,22 @@ export const SubRecipesView: React.FC<SubRecipesViewProps> = ({
     });
 
     const isLinking = existingIndex < 0;
-    const fichaLabels = {
-      all: 'Todas as Fichas',
-      delivery: 'Ficha Delivery',
-      loja: 'Ficha Loja Padrão',
-      express: 'Ficha Express',
-    };
 
-    setGenericConfirm({
-      isOpen: true,
-      title: isLinking ? 'Vincular Receita ao Crepe' : 'Desvincular Receita',
-      message: isLinking
-        ? `Deseja vincular a receita "${selectedSubRecipe.name}" (${linkingGrams}${selectedSubRecipe.unit}) ao produto "${product.name}" na ${fichaLabels[fichaToUse]}?`
-        : `Deseja desvincular a receita "${selectedSubRecipe.name}" do produto "${product.name}"?`,
-      variant: isLinking ? 'primary' : 'danger',
-      confirmLabel: isLinking ? 'Confirmar Vínculo' : 'Sim, Desvincular',
-      onConfirm: () => {
-        if (!isLinking) {
-          const nextItems = product.items.filter((_, idx) => idx !== existingIndex);
-          onUpdateProduct({ ...product, items: nextItems });
-        } else {
-          const cost = Number((selectedSubRecipe.costPerUnit * linkingGrams).toFixed(4));
-          const newItem = {
-            ingredientId: selectedSubRecipe.id,
-            ingredientName: selectedSubRecipe.name,
-            weight: linkingGrams,
-            unit: selectedSubRecipe.unit,
-            cost,
-            channel: fichaToUse,
-          };
-          onUpdateProduct({ ...product, items: [...product.items, newItem] });
-        }
-        setGenericConfirm(null);
-      },
-    });
+    if (!isLinking) {
+      const nextItems = product.items.filter((_, idx) => idx !== existingIndex);
+      onUpdateProduct({ ...product, items: nextItems });
+    } else {
+      const cost = Number((selectedSubRecipe.costPerUnit * linkingGrams).toFixed(4));
+      const newItem = {
+        ingredientId: selectedSubRecipe.id,
+        ingredientName: selectedSubRecipe.name,
+        weight: linkingGrams,
+        unit: selectedSubRecipe.unit,
+        cost,
+        channel: fichaToUse,
+      };
+      onUpdateProduct({ ...product, items: [...product.items, newItem] });
+    }
   };
 
   const handleCreateNewSubRecipe = (e: React.FormEvent) => {
@@ -461,6 +443,8 @@ export const SubRecipesView: React.FC<SubRecipesViewProps> = ({
     const perda = newSubPerdaGrama >= 0 ? newSubPerdaGrama : Math.max(0, pb - newSubRendimento);
     const rend = newSubRendimento > 0 ? newSubRendimento : Math.max(1, pb - perda);
     const perdaPct = pb > 0 ? Number(((perda / pb) * 100).toFixed(1)) : 0;
+
+    setIsCreatingNew(false);
 
     setGenericConfirm({
       isOpen: true,
@@ -485,7 +469,6 @@ export const SubRecipesView: React.FC<SubRecipesViewProps> = ({
 
         onAddSubRecipe(created);
         setSelectedSubRecipe(created);
-        setIsCreatingNew(false);
         setNewSubName('');
         setGenericConfirm(null);
       },

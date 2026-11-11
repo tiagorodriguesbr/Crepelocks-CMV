@@ -356,37 +356,27 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
     }
 
     const cost = Number((unitCost * selectedWeight).toFixed(4));
-    setGenericConfirm({
-      isOpen: true,
-      title: 'Incluir Insumo na Ficha Técnica',
-      message: `Confirmar inclusão do insumo "${itemName}" (${selectedWeight}${itemUnit} - Custo: R$ ${cost.toFixed(2)}) na ficha técnica de "${selectedProduct.name}"?`,
-      variant: 'primary',
-      confirmLabel: 'Confirmar Inclusão',
-      onConfirm: () => {
-        const newItem: RecipeItem = {
-          ingredientId: selectedItemId,
-          ingredientName: itemName,
-          weight: selectedWeight,
-          unit: itemUnit,
-          cost,
-          channel: selectedItemChannel,
-        };
+    const newItem: RecipeItem = {
+      ingredientId: selectedItemId,
+      ingredientName: itemName,
+      weight: selectedWeight,
+      unit: itemUnit,
+      cost,
+      channel: selectedItemChannel,
+    };
 
-        const updated: Product = {
-          ...selectedProduct,
-          items: [...selectedProduct.items, newItem],
-        };
+    const updated: Product = {
+      ...selectedProduct,
+      items: [...selectedProduct.items, newItem],
+    };
 
-        setSelectedProduct(updated);
-        onUpdateProduct(updated);
-        setIsSelectAddOpen(false);
-        setSelectedItemId('');
-        setSelectedWeight(50);
-        setSelectedItemChannel('all');
-        setHasUnsavedRecipeChanges(false);
-        setGenericConfirm(null);
-      },
-    });
+    setSelectedProduct(updated);
+    onUpdateProduct(updated);
+    setIsSelectAddOpen(false);
+    setSelectedItemId('');
+    setSelectedWeight(50);
+    setSelectedItemChannel('all');
+    setHasUnsavedRecipeChanges(false);
   };
 
   // Create new product with confirmation
@@ -397,6 +387,8 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
     const prodName = newProdName.trim();
     const prodClass = newProdClass;
     const prodCat = newProdCat.trim() || prodClass;
+
+    setIsCreatingNew(false);
 
     setGenericConfirm({
       isOpen: true,
@@ -422,7 +414,6 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
 
         onAddProduct(newProd);
         setSelectedProduct(newProd);
-        setIsCreatingNew(false);
         setNewProdName('');
         setGenericConfirm(null);
       },

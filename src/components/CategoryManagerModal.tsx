@@ -28,6 +28,13 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
   const [editValue, setEditValue] = useState('');
   const [catToDelete, setCatToDelete] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [genericConfirm, setGenericConfirm] = useState<{
+    title: string;
+    message: string;
+    confirmLabel?: string;
+    variant?: 'danger' | 'warning' | 'primary';
+    action: () => void;
+  } | null>(null);
 
   if (!isOpen) return null;
 
@@ -41,9 +48,17 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
       return;
     }
 
-    onAddCategory(trimmed);
-    setNewCatName('');
-    setErrorMsg(null);
+    setGenericConfirm({
+      title: 'Cadastrar Categoria',
+      message: `Deseja cadastrar a nova categoria "${trimmed}"?`,
+      confirmLabel: 'Sim, Cadastrar',
+      variant: 'primary',
+      action: () => {
+        onAddCategory(trimmed);
+        setNewCatName('');
+        setErrorMsg(null);
+      },
+    });
   };
 
   const startEdit = (cat: string) => {
@@ -68,9 +83,17 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
       return;
     }
 
-    onRenameCategory(oldName, trimmed);
-    setEditingCat(null);
-    setErrorMsg(null);
+    setGenericConfirm({
+      title: 'Renomear Categoria',
+      message: `Deseja renomear a categoria de "${oldName}" para "${trimmed}"? Todos os produtos vinculados serão atualizados.`,
+      confirmLabel: 'Sim, Renomear',
+      variant: 'primary',
+      action: () => {
+        onRenameCategory(oldName, trimmed);
+        setEditingCat(null);
+        setErrorMsg(null);
+      },
+    });
   };
 
   const filteredCategories = categories.filter((c) =>
@@ -286,6 +309,23 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
         }}
         onCancel={() => setCatToDelete(null)}
       />
+
+      {/* Generic Confirmation Modal */}
+      {genericConfirm && (
+        <ConfirmModal
+          isOpen={true}
+          title={genericConfirm.title}
+          message={genericConfirm.message}
+          confirmLabel={genericConfirm.confirmLabel || 'Confirmar'}
+          variant={genericConfirm.variant || 'primary'}
+          onConfirm={() => {
+            const act = genericConfirm.action;
+            setGenericConfirm(null);
+            act();
+          }}
+          onCancel={() => setGenericConfirm(null)}
+        />
+      )}
     </>
   );
 };

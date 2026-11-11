@@ -163,41 +163,23 @@ export const IngredientsView: React.FC<IngredientsViewProps> = ({
     });
 
     const isLinking = existingIndex < 0;
-    const fichaLabels = {
-      all: 'Todas as Fichas',
-      delivery: 'Ficha Delivery',
-      loja: 'Ficha Loja Padrão',
-      express: 'Ficha Express',
-    };
 
-    setGenericConfirm({
-      isOpen: true,
-      title: isLinking ? 'Vincular Insumo ao Crepe' : 'Desvincular Insumo',
-      message: isLinking
-        ? `Deseja vincular o insumo "${linkingIngredient.name}" (${linkingWeight}${linkingUnit}) ao crepe "${product.name}" na ${fichaLabels[fichaToUse]}?`
-        : `Deseja desvincular o insumo "${linkingIngredient.name}" do crepe "${product.name}"?`,
-      variant: isLinking ? 'primary' : 'danger',
-      confirmLabel: isLinking ? 'Confirmar Vínculo' : 'Sim, Desvincular',
-      onConfirm: () => {
-        if (!isLinking) {
-          const nextItems = product.items.filter((_, idx) => idx !== existingIndex);
-          onUpdateProduct({ ...product, items: nextItems });
-        } else {
-          const unitCost = linkingIngredient.cost;
-          const computedCost = Number((unitCost * linkingWeight).toFixed(4));
-          const newItem: RecipeItem = {
-            ingredientId: linkingIngredient.id,
-            ingredientName: linkingIngredient.name,
-            weight: linkingWeight,
-            unit: linkingUnit,
-            cost: computedCost,
-            channel: fichaToUse,
-          };
-          onUpdateProduct({ ...product, items: [...product.items, newItem] });
-        }
-        setGenericConfirm(null);
-      },
-    });
+    if (!isLinking) {
+      const nextItems = product.items.filter((_, idx) => idx !== existingIndex);
+      onUpdateProduct({ ...product, items: nextItems });
+    } else {
+      const unitCost = linkingIngredient.cost;
+      const computedCost = Number((unitCost * linkingWeight).toFixed(4));
+      const newItem: RecipeItem = {
+        ingredientId: linkingIngredient.id,
+        ingredientName: linkingIngredient.name,
+        weight: linkingWeight,
+        unit: linkingUnit,
+        cost: computedCost,
+        channel: fichaToUse,
+      };
+      onUpdateProduct({ ...product, items: [...product.items, newItem] });
+    }
   };
 
   const handleUpdateLinkWeight = (product: Product, specificFicha?: 'all' | 'delivery' | 'loja' | 'express') => {
@@ -207,34 +189,24 @@ export const IngredientsView: React.FC<IngredientsViewProps> = ({
     const unitCost = linkingIngredient.cost;
     const computedCost = Number((unitCost * linkingWeight).toFixed(4));
 
-    setGenericConfirm({
-      isOpen: true,
-      title: 'Atualizar Porção do Insumo',
-      message: `Deseja atualizar a porção de "${linkingIngredient.name}" para ${linkingWeight}${linkingUnit} no crepe "${product.name}"?`,
-      variant: 'warning',
-      confirmLabel: 'Confirmar Alteração',
-      onConfirm: () => {
-        const nextItems = product.items.map((it) => {
-          const matchesName =
-            (it.ingredientId && it.ingredientId === linkingIngredient.id) ||
-            it.ingredientName.toLowerCase().trim() === ingNameNorm;
-          const itChan = it.channel || 'all';
-          if (matchesName && (fichaToUse === 'all' || itChan === fichaToUse || itChan === 'all')) {
-            return {
-              ...it,
-              weight: linkingWeight,
-              unit: linkingUnit,
-              cost: computedCost,
-              channel: fichaToUse,
-            };
-          }
-          return it;
-        });
-
-        onUpdateProduct({ ...product, items: nextItems });
-        setGenericConfirm(null);
-      },
+    const nextItems = product.items.map((it) => {
+      const matchesName =
+        (it.ingredientId && it.ingredientId === linkingIngredient.id) ||
+        it.ingredientName.toLowerCase().trim() === ingNameNorm;
+      const itChan = it.channel || 'all';
+      if (matchesName && (fichaToUse === 'all' || itChan === fichaToUse || itChan === 'all')) {
+        return {
+          ...it,
+          weight: linkingWeight,
+          unit: linkingUnit,
+          cost: computedCost,
+          channel: fichaToUse,
+        };
+      }
+      return it;
     });
+
+    onUpdateProduct({ ...product, items: nextItems });
   };
 
   const handleBatchLinkAll = () => {
@@ -1189,6 +1161,27 @@ export const IngredientsView: React.FC<IngredientsViewProps> = ({
         }}
         onCancel={() => setIngToDelete(null)}
       />
+
+      {/* Generic Confirmation Modal */}
+      {genericConfirm && (
+        <ConfirmModal
+          isOpen={genericConfirm.isOpen}
+          title={genericConfirm.title}
+          message={genericConfirm.message}
+          confirmLabel={genericConfirm.confirmLabel || 'Confirmar'}
+          cancelLabel={genericConfirm.cancelLabel || 'Cancelar'}
+          variant={genericConfirm.variant || 'primary'}
+          onConfirm={() => {
+            const act = genericConfirm.onConfirm;
+            setGenericConfirm(null);
+            act();
+          }}
+          onCancel={() => {
+            if (genericConfirm.onCancel) genericConfirm.onCancel();
+            setGenericConfirm(null);
+          }}
+        />
+      )}
     </div>
   );
 };

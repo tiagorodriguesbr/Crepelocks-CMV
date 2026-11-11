@@ -6,6 +6,7 @@ import {
   syncStateToFirebase,
   replicateStoreData,
   MarkupConfig,
+  STORAGE_KEYS,
 } from './services/storage';
 import {
   Product,
@@ -26,6 +27,8 @@ import { ImportModal } from './components/ImportModal';
 import { TwoFactorModal } from './components/TwoFactorModal';
 import { CategoryManagerModal } from './components/CategoryManagerModal';
 import { StoreReplicationModal } from './components/StoreReplicationModal';
+import { LoginScreen } from './components/LoginScreen';
+import { ConfirmModal } from './components/ConfirmModal';
 import { CheckCircle, AlertCircle, Copy, Tag } from 'lucide-react';
 
 export default function App() {
@@ -36,6 +39,7 @@ export default function App() {
   const [isImportModalOpen, setIsImportModalOpen] = useState<boolean>(false);
   const [isCategoryModalOpen, setIsCategoryModalOpen] = useState<boolean>(false);
   const [isReplicationModalOpen, setIsReplicationModalOpen] = useState<boolean>(false);
+  const [isLogoutConfirmOpen, setIsLogoutConfirmOpen] = useState<boolean>(false);
   const [notification, setNotification] = useState<{
     msg: string;
     type: 'success' | 'error' | 'info';
@@ -265,18 +269,61 @@ export default function App() {
     });
   };
 
-  // Switch User handler
-  const handleSwitchUser = () => {
-    const currentIndex = appState.users.findIndex((u) => u.id === appState.currentUser?.id);
-    const nextUser = appState.users[(currentIndex + 1) % appState.users.length];
-    
-    // If the next user is restricted to a specific store, switch store immediately
-    if (nextUser.storeAccess && nextUser.storeAccess !== 'all' && nextUser.storeAccess !== appState.currentStoreId) {
-      handleSelectStore(nextUser.storeAccess);
+  // Authentication handlers (Login / Logout)
+  const handleLogin = (user: SystemUser, remember: boolean) => {
+    // If the user has assigned store access (Franqueado), automatically switch to that store
+    if (user.storeAccess && user.storeAccess !== 'all') {
+      const allowedId = user.storeAccess;
+      if (appState.stores[allowedId]) {
+        handleSelectStore(allowedId);
+      }
     }
 
-    updateStateAndPersist((s) => ({ ...s, currentUser: nextUser }));
-    showToast(`Usuário ativo alterado para: ${nextUser.name} (${nextUser.role === 'operador' ? 'Visualizador' : 'Administrador'})`);
+    // If non-master user was on 'users' tab, reset to 'pricing'
+    if (user.role !== 'admin_master' && currentTab === 'users') {
+      setCurrentTab('pricing');
+    }
+
+    if (remember) {
+      try {
+        localStorage.setItem(STORAGE_KEYS.CURRENT_USER, JSON.stringify(user));
+      } catch (e) {
+        console.error(e);
+      }
+    } else {
+      try {
+        localStorage.removeItem(STORAGE_KEYS.CURRENT_USER);
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    updateStateAndPersist((s) => ({
+      ...s,
+      currentUser: user,
+    }));
+
+    addAuditEntry(
+      'LOGIN' as any,
+      'Usuário' as any,
+      user.name,
+      `Login efetuado com sucesso como ${user.role} (${user.email})`
+    );
+    showToast(`Bem-vindo de volta, ${user.name}!`);
+  };
+
+  const handleLogout = () => {
+    try {
+      localStorage.removeItem(STORAGE_KEYS.CURRENT_USER);
+    } catch (e) {
+      console.error(e);
+    }
+    updateStateAndPersist((s) => ({
+      ...s,
+      currentUser: null,
+    }));
+    setCurrentTab('pricing');
+    showToast('Sessão encerrada com sucesso.');
   };
 
   // Pricing updates
@@ -565,8 +612,38 @@ export default function App() {
     showToast('Relatório PDF exportado com sucesso.');
   };
 
-  const canEdit =
-    appState.currentUser?.role === 'admin' || appState.currentUser?.role === 'gerente';
+  // Role permission rules:
+  // 1. Admin Master: edits everything, creates/links stores, replicates across stores, manages accesses
+  // 2. Admin: edits everything across all stores, but does NOT create users, cannot link/add stores, cannot replicate
+  // 3. Franqueado: edits only their linked store(s)
+  const currentUser = appState.currentUser;
+  const isMaster = currentUser?.role === 'admin_master';
+  const isAdmin = currentUser?.role === 'admin';
+  const isFranqueado = currentUser?.role === 'franqueado';
+
+  // Check store authorization for current active store
+  const isStoreAuthorized =
+    !currentUser?.storeAccess ||
+    currentUser.storeAccess === 'all' ||
+    currentUser.storeAccess === appState.currentStoreId;
+
+  // Editing permissions for products, recipes, markup, ingredients
+  const canEdit = isMaster || isAdmin || (isFranqueado && isStoreAuthorized);
+  const canReplicate = isMaster;
+  const canAddStore = isMaster;
+  const canManageUsers = isMaster;
+
+  // If user is not authenticated, show mandatory Login Screen
+  if (!appState.currentUser) {
+    return (
+      <LoginScreen
+        users={appState.users}
+        onLogin={handleLogin}
+        isDarkMode={isDarkMode}
+        onToggleTheme={() => handleToggleTheme(!isDarkMode)}
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col font-sans transition-colors duration-200">
@@ -583,12 +660,18 @@ export default function App() {
       {/* Sidebar Lateral Navigation Menu */}
       <Sidebar
         currentTab={currentTab}
-        setCurrentTab={setCurrentTab}
+        setCurrentTab={(tab) => {
+          if (tab === 'users' && !isMaster) {
+            showToast('Acesso restrito ao Administrador Master.', 'error');
+            return;
+          }
+          setCurrentTab(tab);
+        }}
         stores={Object.values(appState.stores).map((s) => ({ id: s.id, name: s.name }))}
         currentStoreId={appState.currentStoreId}
         onSelectStore={handleSelectStore}
-        onAddStore={handleAddStore}
-        onOpenReplication={() => setIsReplicationModalOpen(true)}
+        onAddStore={canAddStore ? handleAddStore : undefined}
+        onOpenReplication={canReplicate ? () => setIsReplicationModalOpen(true) : undefined}
         isDarkMode={isDarkMode}
         setIsDarkMode={handleToggleTheme}
         isOnline={appState.isOnline}
@@ -598,7 +681,7 @@ export default function App() {
         onExportExcel={handleExportExcel}
         onExportPdf={handleExportPdf}
         currentUser={appState.currentUser}
-        onSwitchUser={handleSwitchUser}
+        onLogout={() => setIsLogoutConfirmOpen(true)}
       />
 
       {/* Main Container shifted for lateral sidebar on desktop */}
@@ -617,37 +700,48 @@ export default function App() {
 
             <div className="flex items-center gap-2">
               {canEdit && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => setIsCategoryModalOpen(true)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition cursor-pointer"
-                    title="Cadastrar, renomear e organizar categorias"
-                  >
-                    <Tag className="w-3.5 h-3.5 text-amber-500" />
-                    <span>Categorias</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setIsReplicationModalOpen(true)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 transition shadow-xs cursor-pointer"
-                    title="Replicar fichas, insumos ou markup desta loja para outra filial"
-                  >
-                    <Copy className="w-3.5 h-3.5" />
-                    <span>Replicar para Outra Loja</span>
-                  </button>
-                </>
+                <button
+                  type="button"
+                  onClick={() => setIsCategoryModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition cursor-pointer"
+                  title="Cadastrar, renomear e organizar categorias"
+                >
+                  <Tag className="w-3.5 h-3.5 text-amber-500" />
+                  <span>Categorias</span>
+                </button>
               )}
 
-              <div className="text-[11px] text-slate-400 pl-2 border-l border-slate-200 dark:border-slate-700">
-                {canEdit ? (
-                  <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
-                    ● Perfil: Edição Completa
+              {canReplicate && (
+                <button
+                  type="button"
+                  onClick={() => setIsReplicationModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 transition shadow-xs cursor-pointer"
+                  title="Replicar fichas, insumos ou markup desta loja para outra filial (Exclusivo Master)"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>Replicar para Outra Loja</span>
+                </button>
+              )}
+
+              <div className="text-[11px] pl-2 border-l border-slate-200 dark:border-slate-700 flex items-center gap-1.5">
+                {isMaster && (
+                  <span className="text-amber-600 dark:text-amber-400 font-bold">
+                    ★ Nível: Administrador Master
                   </span>
-                ) : (
-                  <span className="text-amber-600 dark:text-amber-400 font-semibold">
-                    ● Perfil: Somente Visualização
+                )}
+                {isAdmin && (
+                  <span className="text-blue-600 dark:text-blue-400 font-bold">
+                    ● Nível: Administrador
+                  </span>
+                )}
+                {isFranqueado && (
+                  <span className="text-emerald-600 dark:text-emerald-400 font-bold">
+                    ● Franqueado: {appState.stores[appState.currentStoreId]?.name || 'Loja Vinculada'}
+                  </span>
+                )}
+                {!isMaster && !isAdmin && !isFranqueado && (
+                  <span className="text-slate-500 font-medium">
+                    ● Perfil: {currentUser?.role}
                   </span>
                 )}
               </div>
@@ -742,8 +836,8 @@ export default function App() {
             />
           )}
 
-          {/* 6. Usuários & Auditoria */}
-          {currentTab === 'users' && appState.currentUser && (
+          {/* 6. Usuários & Auditoria (Exclusivo Administrador Master) */}
+          {currentTab === 'users' && isMaster && appState.currentUser && (
             <UsersAndAuditView
               currentUser={appState.currentUser}
               users={appState.users}
@@ -797,6 +891,21 @@ export default function App() {
         stores={appState.stores}
         currentStoreId={appState.currentStoreId}
         onReplicate={handleReplicateStore}
+      />
+
+      {/* Logout Confirmation Modal */}
+      <ConfirmModal
+        isOpen={isLogoutConfirmOpen}
+        title="Encerrar Sessão"
+        message="Deseja realmente sair da sua conta no sistema Crepelocks? Você precisará informar suas credenciais para acessar novamente."
+        confirmLabel="Sim, Sair"
+        cancelLabel="Cancelar"
+        variant="danger"
+        onConfirm={() => {
+          setIsLogoutConfirmOpen(false);
+          handleLogout();
+        }}
+        onCancel={() => setIsLogoutConfirmOpen(false)}
       />
     </div>
   );
