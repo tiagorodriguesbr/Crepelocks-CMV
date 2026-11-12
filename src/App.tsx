@@ -4,6 +4,8 @@ import {
   loadInitialState,
   saveStateToLocal,
   syncStateToFirebase,
+  loadStateFromFirebase,
+  recalculateProductItemsCost,
   replicateStoreData,
   MarkupConfig,
   STORAGE_KEYS,
@@ -63,7 +65,38 @@ export default function App() {
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
 
+    // Hydrate remote state from Firestore if available across domains
+    let isMounted = true;
+    loadStateFromFirebase().then((remote) => {
+      if (isMounted && remote && remote.stores) {
+        updateStateAndPersist((prev) => {
+          const activeStore =
+            remote.stores![prev.currentStoreId] ||
+            remote.stores![Object.keys(remote.stores!)[0]];
+          if (!activeStore) return prev;
+          return {
+            ...prev,
+            stores: remote.stores!,
+            currentStoreId: activeStore.id,
+            ingredients: activeStore.ingredients,
+            products: activeStore.products,
+            subRecipes: activeStore.subRecipes,
+            markupConfig: activeStore.markupConfig,
+            categories:
+              activeStore.categories && activeStore.categories.length > 0
+                ? activeStore.categories
+                : prev.categories,
+            users:
+              remote.users && remote.users.length > 0
+                ? remote.users
+                : prev.users,
+          };
+        });
+      }
+    });
+
     return () => {
+      isMounted = false;
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
@@ -370,12 +403,21 @@ export default function App() {
   // Recipe management
   const handleUpdateProduct = (updatedProduct: Product) => {
     with2FA(`Atualizar ficha técnica de "${updatedProduct.name}"`, () => {
-      updateStateAndPersist((s) => ({
-        ...s,
-        products: s.products.map((p) => (p.id === updatedProduct.id ? updatedProduct : p)),
-      }));
-      addAuditEntry('FICHA_EDITADA', 'Produto', updatedProduct.name, 'Composição de ingredientes alterada');
-      showToast('Ficha técnica atualizada.');
+      updateStateAndPersist((s) => {
+        const recalculated = recalculateProductItemsCost(
+          updatedProduct,
+          s.ingredients,
+          s.subRecipes
+        );
+        return {
+          ...s,
+          products: s.products.map((p) =>
+            p.id === updatedProduct.id ? recalculated : p
+          ),
+        };
+      });
+      addAuditEntry('FICHA_EDITADA', 'Produto', updatedProduct.name, 'Composição e custos recalculados automaticamente');
+      showToast('Ficha técnica atualizada e custos recalculados.');
     });
   };
 
@@ -384,7 +426,10 @@ export default function App() {
       const updateMap = new Map(updatedProducts.map((p) => [p.id, p]));
       return {
         ...s,
-        products: s.products.map((p) => updateMap.get(p.id) || p),
+        products: s.products.map((p) => {
+          const matched = updateMap.get(p.id);
+          return matched ? recalculateProductItemsCost(matched, s.ingredients, s.subRecipes) : p;
+        }),
       };
     });
     addAuditEntry(
@@ -397,10 +442,13 @@ export default function App() {
   };
 
   const handleAddProduct = (newProd: Product) => {
-    updateStateAndPersist((s) => ({
-      ...s,
-      products: [newProd, ...s.products],
-    }));
+    updateStateAndPersist((s) => {
+      const computed = recalculateProductItemsCost(newProd, s.ingredients, s.subRecipes);
+      return {
+        ...s,
+        products: [computed, ...s.products],
+      };
+    });
     addAuditEntry('FICHA_CRIADA', 'Produto', newProd.name, 'Nova ficha técnica criada');
     showToast(`Produto "${newProd.name}" cadastrado com sucesso.`);
   };
@@ -420,17 +468,25 @@ export default function App() {
   // Sub-recipes (Cálculo de Receitas) management
   const handleUpdateSubRecipe = (updated: SubRecipe) => {
     with2FA(`Atualizar receita/recheio "${updated.name}"`, () => {
-      updateStateAndPersist((s) => ({
-        ...s,
-        subRecipes: s.subRecipes.map((sr) => (sr.id === updated.id ? updated : sr)),
-      }));
+      updateStateAndPersist((s) => {
+        const nextSubRecipes = s.subRecipes.map((sr) => (sr.id === updated.id ? updated : sr));
+        // Automatically propagate subrecipe cost change to all products!
+        const nextProducts = s.products.map((p) =>
+          recalculateProductItemsCost(p, s.ingredients, nextSubRecipes)
+        );
+        return {
+          ...s,
+          subRecipes: nextSubRecipes,
+          products: nextProducts,
+        };
+      });
       addAuditEntry(
         'FICHA_EDITADA',
         'Receita Base',
         updated.name,
-        `Custo ajustado para R$ ${updated.costPerUnit.toFixed(4)}/${updated.unit}`
+        `Custo ajustado para R$ ${updated.costPerUnit.toFixed(4)}/${updated.unit} e propagado para as fichas`
       );
-      showToast(`Receita "${updated.name}" atualizada.`);
+      showToast(`Receita "${updated.name}" atualizada e fichas técnicas sincronizadas.`);
     });
   };
 
@@ -458,17 +514,27 @@ export default function App() {
   // Ingredients management
   const handleUpdateIngredient = (id: string, updates: Partial<Ingredient>) => {
     const target = appState.ingredients.find((i) => i.id === id);
-    updateStateAndPersist((s) => ({
-      ...s,
-      ingredients: s.ingredients.map((i) => (i.id === id ? { ...i, ...updates } : i)),
-    }));
+    updateStateAndPersist((s) => {
+      const nextIngredients = s.ingredients.map((i) =>
+        i.id === id ? { ...i, ...updates } : i
+      );
+      // Automatically propagate ingredient cost changes to all products!
+      const nextProducts = s.products.map((p) =>
+        recalculateProductItemsCost(p, nextIngredients, s.subRecipes)
+      );
+      return {
+        ...s,
+        ingredients: nextIngredients,
+        products: nextProducts,
+      };
+    });
     addAuditEntry(
       'CUSTO_ALTERADO',
       'Ingrediente',
       target?.name || id,
-      `De R$ ${target?.cost.toFixed(4)} para R$ ${(updates.cost ?? target?.cost ?? 0).toFixed(4)}`
+      `De R$ ${target?.cost.toFixed(4)} para R$ ${(updates.cost ?? target?.cost ?? 0).toFixed(4)} e recalculado nas fichas`
     );
-    showToast(`Insumo "${target?.name}" atualizado.`);
+    showToast(`Insumo "${target?.name}" atualizado e fichas técnicas recalculadas!`);
   };
 
   const handleAddIngredient = (newIng: Omit<Ingredient, 'id'>) => {

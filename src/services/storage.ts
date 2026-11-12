@@ -11,7 +11,7 @@ import {
   INITIAL_SUB_RECIPES,
 } from '../data/initialData';
 import { db } from './firebase';
-import { doc, setDoc } from 'firebase/firestore';
+import { doc, setDoc, getDocFromServer } from 'firebase/firestore';
 
 export interface MarkupSettingsDelivery {
   comissaoIfood: number; // 21
@@ -282,6 +282,91 @@ function setLocal<T>(key: string, val: T): void {
   }
 }
 
+/**
+ * Automatically recalculates every item's cost in a product based on the unit cost from ingredients or subRecipes.
+ * Formula: item.cost = unitCost * weight * (1 + lossFactor)
+ */
+export function recalculateProductItemsCost(
+  product: Product,
+  ingredients: Ingredient[],
+  subRecipes?: SubRecipe[]
+): Product {
+  const ingMapById = new Map(ingredients.map((i) => [i.id, i]));
+  const ingMapByName = new Map(ingredients.map((i) => [i.name.toLowerCase().trim(), i]));
+  const subRecipeMapById = subRecipes
+    ? new Map(subRecipes.map((s) => [s.id, s]))
+    : null;
+  const subRecipeMapByName = subRecipes
+    ? new Map(subRecipes.map((s) => [s.name.toLowerCase().trim(), s]))
+    : null;
+
+  const nextItems = product.items.map((item) => {
+    const rawName = item.ingredientName?.trim() || '';
+    const normName = rawName.toLowerCase();
+
+    // 1. Match ingredient by id or name
+    let ing = item.ingredientId ? ingMapById.get(item.ingredientId) : undefined;
+    if (!ing && normName) {
+      ing = ingMapByName.get(normName);
+    }
+    if (!ing && normName) {
+      ing = ingredients.find((i) => {
+        const iname = i.name.toLowerCase().trim();
+        return iname === normName || iname.includes(normName) || normName.includes(iname);
+      });
+    }
+
+    // 2. Match sub-recipe by id or name
+    let sub: SubRecipe | undefined;
+    if (!ing && subRecipes && subRecipes.length > 0) {
+      if (item.ingredientId && subRecipeMapById) {
+        sub = subRecipeMapById.get(item.ingredientId);
+      }
+      if (!sub && normName && subRecipeMapByName) {
+        sub = subRecipeMapByName.get(normName);
+      }
+      if (!sub && normName) {
+        sub = subRecipes.find((s) => {
+          const sname = s.name.toLowerCase().trim();
+          return sname === normName || sname.includes(normName) || normName.includes(sname);
+        });
+      }
+    }
+
+    let unitCost = 0;
+    let lossMultiplier = 1;
+    let matchedId = item.ingredientId;
+    let unit = item.unit || 'g';
+
+    if (ing) {
+      unitCost = ing.cost;
+      lossMultiplier = 1 + (ing.lossFactor || 0);
+      matchedId = ing.id;
+      unit = ing.unit;
+    } else if (sub) {
+      unitCost = sub.costPerUnit;
+      matchedId = sub.id;
+      unit = sub.unit;
+    } else if (item.weight && item.weight > 0 && item.cost && item.cost > 0) {
+      unitCost = item.cost / item.weight;
+    }
+
+    const calculatedCost = Number((unitCost * (item.weight || 0) * lossMultiplier).toFixed(2));
+
+    return {
+      ...item,
+      ingredientId: matchedId || item.ingredientId,
+      unit,
+      cost: calculatedCost,
+    };
+  });
+
+  return {
+    ...product,
+    items: nextItems,
+  };
+}
+
 export function loadInitialState(): AppState {
   const currentStoreId = getLocal<string>(STORAGE_KEYS.CURRENT_STORE_ID, 'americas');
   let stores = getLocal<Record<string, StoreData> | null>(STORAGE_KEYS.STORES_DATA, null);
@@ -298,12 +383,19 @@ export function loadInitialState(): AppState {
 
     stores = {};
     for (const store of INITIAL_STORES) {
+      const storeIngredients = JSON.parse(JSON.stringify(defaultData.ingredients));
+      const storeSubRecipes = JSON.parse(JSON.stringify(defaultData.subRecipes));
+      const rawProducts = JSON.parse(JSON.stringify(defaultData.products)) as Product[];
+      const computedProducts = rawProducts.map((p) =>
+        recalculateProductItemsCost(p, storeIngredients, storeSubRecipes)
+      );
+
       stores[store.id] = {
         id: store.id,
         name: store.name,
-        ingredients: JSON.parse(JSON.stringify(defaultData.ingredients)),
-        products: JSON.parse(JSON.stringify(defaultData.products)),
-        subRecipes: JSON.parse(JSON.stringify(defaultData.subRecipes)),
+        ingredients: storeIngredients,
+        products: computedProducts,
+        subRecipes: storeSubRecipes,
         markupConfig: JSON.parse(JSON.stringify(defaultData.markupConfig)),
         categories: JSON.parse(JSON.stringify(defaultData.categories)),
       };
@@ -327,10 +419,16 @@ export function loadInitialState(): AppState {
         }
         stores[sId].categories = Array.from(catSet);
       }
+      // Guarantee each store's products have their item costs automatically computed
+      const currentStore = stores[sId];
+      currentStore.products = currentStore.products.map((p) =>
+        recalculateProductItemsCost(p, currentStore.ingredients, currentStore.subRecipes)
+      );
     }
   }
 
-  const activeStore = stores[currentStoreId] || stores[Object.keys(stores)[0]];
+  const validStores = stores as Record<string, StoreData>;
+  const activeStore = validStores[currentStoreId] || validStores[Object.keys(validStores)[0]];
   let users = getLocal<SystemUser[]>(STORAGE_KEYS.USERS, INITIAL_USERS);
   // Ensure default master and admin users exist and have correct roles
   if (!users || users.length === 0 || !users.some((u) => u.role === 'admin_master')) {
@@ -478,10 +576,45 @@ export async function syncStateToFirebase(state: AppState): Promise<boolean> {
       },
       { merge: true }
     );
+
+    // Save complete master store state for multi-device sync
+    const masterDoc = doc(db, 'system_state', 'master_store_data');
+    await setDoc(
+      masterDoc,
+      {
+        updatedAt: new Date().toISOString(),
+        currentStoreId: state.currentStoreId,
+        stores: state.stores,
+        users: state.users,
+      },
+      { merge: true }
+    );
+
     return true;
   } catch (error) {
     console.warn('Sync to Firebase Firestore deferred (offline or permission):', error);
     return false;
+  }
+}
+
+export async function loadStateFromFirebase(): Promise<Partial<AppState> | null> {
+  try {
+    const masterDoc = doc(db, 'system_state', 'master_store_data');
+    const snap = await getDocFromServer(masterDoc);
+    if (snap.exists()) {
+      const data = snap.data();
+      if (data && data.stores && Object.keys(data.stores).length > 0) {
+        return {
+          stores: data.stores,
+          currentStoreId: data.currentStoreId || 'americas',
+          users: data.users || undefined,
+        };
+      }
+    }
+    return null;
+  } catch (error) {
+    console.warn('Sync from Firebase Firestore deferred (offline or first run):', error);
+    return null;
   }
 }
 

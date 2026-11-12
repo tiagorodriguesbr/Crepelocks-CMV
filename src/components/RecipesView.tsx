@@ -131,10 +131,85 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
     });
   }, [products, activeFichaTab, searchTerm, selectedClassification]);
 
-  // Ingredient map for quick lookup
-  const ingMap = useMemo(() => {
-    return new Map(ingredients.map((i) => [i.id, i]));
-  }, [ingredients]);
+  // Ingredient & SubRecipe maps for instant lookup by ID and normalized Name
+  const ingMapById = useMemo(() => new Map(ingredients.map((i) => [i.id, i])), [ingredients]);
+  const ingMapByName = useMemo(
+    () => new Map(ingredients.map((i) => [i.name.toLowerCase().trim(), i])),
+    [ingredients]
+  );
+  const subRecipeMapById = useMemo(
+    () => new Map((subRecipes || []).map((s) => [s.id, s])),
+    [subRecipes]
+  );
+  const subRecipeMapByName = useMemo(
+    () => new Map((subRecipes || []).map((s) => [s.name.toLowerCase().trim(), s])),
+    [subRecipes]
+  );
+
+  // Robust helper to resolve unit cost, loss factor and calculate item cost
+  const resolveItemData = (item: RecipeItem) => {
+    const rawName = item.ingredientName?.trim() || '';
+    const normName = rawName.toLowerCase();
+
+    // 1. Look up in ingredients by ID
+    let ing = item.ingredientId ? ingMapById.get(item.ingredientId) : undefined;
+    // 2. Look up in ingredients by exact Name
+    if (!ing && normName) {
+      ing = ingMapByName.get(normName);
+    }
+    // 3. Look up in ingredients by partial/contains match
+    if (!ing && normName) {
+      ing = ingredients.find((i) => {
+        const n = i.name.toLowerCase().trim();
+        return n === normName || n.includes(normName) || normName.includes(n);
+      });
+    }
+
+    // 4. Look up in subRecipes
+    let sub: SubRecipe | undefined;
+    if (!ing && subRecipes && subRecipes.length > 0) {
+      if (item.ingredientId) sub = subRecipeMapById.get(item.ingredientId);
+      if (!sub && normName) sub = subRecipeMapByName.get(normName);
+      if (!sub && normName) {
+        sub = subRecipes.find((s) => {
+          const n = s.name.toLowerCase().trim();
+          return n === normName || n.includes(normName) || normName.includes(n);
+        });
+      }
+    }
+
+    let unitCost = 0;
+    let lossMultiplier = 1;
+    let matchedId = item.ingredientId;
+    let unit = item.unit || 'g';
+
+    if (ing) {
+      unitCost = ing.cost;
+      lossMultiplier = 1 + (ing.lossFactor || 0);
+      matchedId = ing.id;
+      unit = ing.unit;
+    } else if (sub) {
+      unitCost = sub.costPerUnit;
+      matchedId = sub.id;
+      unit = sub.unit;
+    } else if (item.weight && item.weight > 0 && item.cost && item.cost > 0) {
+      unitCost = item.cost / item.weight;
+    }
+
+    const calculatedTotalCost = Number(
+      (unitCost * (item.weight || 0) * lossMultiplier).toFixed(2)
+    );
+
+    return {
+      ing,
+      sub,
+      unitCost,
+      lossMultiplier,
+      matchedId,
+      unit,
+      calculatedTotalCost,
+    };
+  };
 
   // Current selected product metrics for all channels (Loja, Delivery, Express)
   const currentMetrics = useMemo(() => {
@@ -201,29 +276,25 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
     });
   };
 
-  // Handle recipe weight changes (marks pending changes in draft so typing numbers isn't interrupted)
+  // Handle recipe weight changes (multiplies quantity by unit cost instantly)
   const handleWeightChange = (itemIdx: number, newWeight: number) => {
     if (!selectedProduct || !canEdit) return;
     const nextItems = [...selectedProduct.items];
-    const item = nextItems[itemIdx];
-    const ing = item.ingredientId ? ingMap.get(item.ingredientId) : undefined;
-    let unitCost = ing ? ing.cost : item.cost / (item.weight || 1);
+    const currentItem = nextItems[itemIdx];
+    if (!currentItem) return;
 
-    if (!ing && subRecipes.length > 0) {
-      const sub = subRecipes.find(
-        (s) =>
-          s.id === item.ingredientId ||
-          s.name.toLowerCase() === item.ingredientName.toLowerCase()
-      );
-      if (sub) unitCost = sub.costPerUnit;
-    }
+    const { unitCost, lossMultiplier, matchedId } = resolveItemData({
+      ...currentItem,
+      weight: newWeight,
+    });
 
-    const lossMultiplier = ing ? 1 + (ing.lossFactor || 0) : 1;
+    const calculatedCost = Number((unitCost * newWeight * lossMultiplier).toFixed(2));
 
     nextItems[itemIdx] = {
-      ...item,
+      ...currentItem,
+      ingredientId: matchedId || currentItem.ingredientId,
       weight: newWeight,
-      cost: Number((unitCost * newWeight * lossMultiplier).toFixed(4)),
+      cost: calculatedCost,
     };
 
     const updated: Product = {
@@ -253,14 +324,40 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
   // Explicit save action for recipe composition changes with confirmation
   const handlePromptSaveRecipe = () => {
     if (!selectedProduct || !canEdit) return;
+
+    // Automatically recalculate every item's cost to guarantee 100% mathematical accuracy on save
+    const refreshedItems = selectedProduct.items.map((item) => {
+      const { unitCost, lossMultiplier, matchedId, unit } = resolveItemData(item);
+      const cost = Number((unitCost * (item.weight || 0) * lossMultiplier).toFixed(2));
+      return {
+        ...item,
+        ingredientId: matchedId || item.ingredientId,
+        unit: unit || item.unit,
+        cost,
+      };
+    });
+
+    const refreshedProduct: Product = {
+      ...selectedProduct,
+      items: refreshedItems,
+    };
+
+    const totalInsumos = refreshedItems
+      .filter((it) => {
+        const itChan = it.channel || 'all';
+        return itChan === 'all' || itChan === activeFichaTab;
+      })
+      .reduce((acc, it) => acc + (it.cost || 0), 0);
+
     setGenericConfirm({
       isOpen: true,
       title: 'Salvar Alterações da Ficha Técnica',
-      message: `Deseja confirmar e salvar todas as alterações da ficha técnica de "${selectedProduct.name}"?\n- Quantidade de insumos: ${selectedProduct.items.length}\n- Custo calculado: R$ ${(activeMetrics?.custoInsumos || 0).toFixed(2)}`,
+      message: `Deseja confirmar e salvar todas as alterações da ficha técnica de "${selectedProduct.name}"?\n- Insumos cadastrados: ${refreshedItems.length}\n- Custo total dos insumos calculado: R$ ${totalInsumos.toFixed(2)}`,
       variant: 'primary',
       confirmLabel: 'Confirmar e Salvar',
       onConfirm: () => {
-        onUpdateProduct(selectedProduct);
+        setSelectedProduct(refreshedProduct);
+        onUpdateProduct(refreshedProduct);
         setHasUnsavedRecipeChanges(false);
         setGenericConfirm(null);
       },
@@ -941,16 +1038,8 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
                           return itChan === 'all' || itChan === activeFichaTab;
                         })
                         .map(({ item, originalIdx }) => {
-                          const ing = item.ingredientId ? ingMap.get(item.ingredientId) : undefined;
-                          let unitCost = ing ? ing.cost : item.cost / (item.weight || 1);
-                          if (!ing && subRecipes.length > 0) {
-                            const sub = subRecipes.find(
-                              (s) =>
-                                s.id === item.ingredientId ||
-                                s.name.toLowerCase() === item.ingredientName.toLowerCase()
-                            );
-                            if (sub) unitCost = sub.costPerUnit;
-                          }
+                          const resolved = resolveItemData(item);
+                          const unitCost = resolved.unitCost;
 
                           return (
                             <tr
@@ -1047,6 +1136,40 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
                         })
                     )}
                   </tbody>
+                  {selectedProduct.items.length > 0 && (() => {
+                    const displayedRows = selectedProduct.items
+                      .map((item, originalIdx) => ({ item, originalIdx }))
+                      .filter(({ item }) => {
+                        if (!filterRecipeByActiveFicha) return true;
+                        const itChan = item.channel || 'all';
+                        return itChan === 'all' || itChan === activeFichaTab;
+                      });
+                    const totalWeight = displayedRows.reduce((acc, { item }) => acc + (item.weight || 0), 0);
+                    const totalCost = displayedRows.reduce((acc, { item }) => acc + (item.cost || 0), 0);
+
+                    return (
+                      <tfoot>
+                        <tr className="bg-slate-100/90 dark:bg-slate-800/90 font-bold border-t-2 border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100">
+                          <td className="py-3 px-3">
+                            Custo Total dos Insumos
+                          </td>
+                          <td className="py-3 px-3 text-slate-500 text-[11px]">
+                            {filterRecipeByActiveFicha ? `Ficha ${activeFichaTab}` : 'Todos os canais'}
+                          </td>
+                          <td className="py-3 px-3 text-right font-mono text-xs">
+                            {totalWeight} g
+                          </td>
+                          <td className="py-3 px-3 text-right font-mono text-slate-400 text-xs">
+                            —
+                          </td>
+                          <td className="py-3 px-3 text-right font-mono text-emerald-600 dark:text-emerald-400 text-sm">
+                            R$ {totalCost.toFixed(2)}
+                          </td>
+                          <td></td>
+                        </tr>
+                      </tfoot>
+                    );
+                  })()}
                 </table>
               </div>
             </div>
