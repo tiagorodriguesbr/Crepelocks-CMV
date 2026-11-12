@@ -121,6 +121,68 @@ export const SubRecipesView: React.FC<SubRecipesViewProps> = ({
     );
   };
 
+  // Helper to resolve unit cost for a sub-recipe item from Base de Custos (ingredients)
+  const getSubItemUnitCost = (item: SubRecipeItem): number => {
+    // 1. Direct ID match if ingredientId is present
+    if (item.ingredientId) {
+      const byId = ingredients.find((i) => i.id === item.ingredientId);
+      if (byId) {
+        if (byId.cost > 0) return byId.cost;
+        if (byId.costPerKg && byId.costPerKg > 0) {
+          return byId.unit === 'un' ? byId.costPerKg : byId.costPerKg / 1000;
+        }
+      }
+    }
+
+    const cleanItemName = item.ingredientName.trim().toLowerCase();
+    if (!cleanItemName) return 0;
+
+    // 2. Exact name match
+    const exact = ingredients.find(
+      (i) => i.name.trim().toLowerCase() === cleanItemName
+    );
+    if (exact) {
+      if (exact.cost > 0) return exact.cost;
+      if (exact.costPerKg && exact.costPerKg > 0) {
+        return exact.unit === 'un' ? exact.costPerKg : exact.costPerKg / 1000;
+      }
+    }
+
+    // 3. Partial or substring match (e.g. "Chocolate" matches "Chocolate em Barra")
+    const partial = ingredients.find((i) => {
+      const n = i.name.trim().toLowerCase();
+      return n.includes(cleanItemName) || cleanItemName.includes(n);
+    });
+    if (partial) {
+      if (partial.cost > 0) return partial.cost;
+      if (partial.costPerKg && partial.costPerKg > 0) {
+        return partial.unit === 'un' ? partial.costPerKg : partial.costPerKg / 1000;
+      }
+    }
+
+    // 4. Token match (split by spaces, e.g. "Creme de Leite" matches "Creme de Leite UHT")
+    const tokens = cleanItemName.split(/\s+/).filter((t) => t.length > 2);
+    if (tokens.length > 0) {
+      const tokenMatch = ingredients.find((i) => {
+        const n = i.name.trim().toLowerCase();
+        return tokens.every((t) => n.includes(t));
+      });
+      if (tokenMatch) {
+        if (tokenMatch.cost > 0) return tokenMatch.cost;
+        if (tokenMatch.costPerKg && tokenMatch.costPerKg > 0) {
+          return tokenMatch.unit === 'un' ? tokenMatch.costPerKg : tokenMatch.costPerKg / 1000;
+        }
+      }
+    }
+
+    // 5. Fallback: preserve existing unit cost ratio if quantity > 0
+    if (item.quantity > 0 && item.cost > 0) {
+      return item.cost / item.quantity;
+    }
+
+    return 0;
+  };
+
   // Recalculate item cost or quantity in draft
   const handleItemCostChange = (itemIdx: number, newCost: number) => {
     if (!selectedSubRecipe || !canEdit) return;
@@ -142,13 +204,59 @@ export const SubRecipesView: React.FC<SubRecipesViewProps> = ({
     setHasUnsavedSubChanges(true);
   };
 
+  // Automatic calculation of item cost, total recipe cost, and weights when quantity is edited
   const handleItemQuantityChange = (itemIdx: number, newQty: number) => {
     if (!selectedSubRecipe || !canEdit) return;
+    const currentItem = selectedSubRecipe.items[itemIdx];
+    if (!currentItem) return;
+
+    const unitCost = getSubItemUnitCost(currentItem);
+    const newCost = Number((unitCost * newQty).toFixed(2));
+
     const nextItems = [...selectedSubRecipe.items];
-    nextItems[itemIdx] = { ...nextItems[itemIdx], quantity: newQty };
+    nextItems[itemIdx] = {
+      ...currentItem,
+      quantity: newQty,
+      cost: newCost,
+    };
+
+    const totalCost = Number(
+      nextItems.reduce((acc, it) => acc + it.cost, 0).toFixed(2)
+    );
+
+    // Compute new raw items weight sum
+    const newRawSum = nextItems.reduce(
+      (acc, it) =>
+        acc +
+        (it.unit === selectedSubRecipe.unit ||
+        (it.unit === 'g' && selectedSubRecipe.unit === 'g') ||
+        (it.unit === 'ml' && selectedSubRecipe.unit === 'ml')
+          ? it.quantity
+          : 0),
+      0
+    );
+
+    const prevRawSum = getRawItemsWeightSum(selectedSubRecipe);
+    // Auto-sync pesoBruto if it was tracking rawSum or if it was unset
+    const wasTrackingRawSum =
+      !selectedSubRecipe.pesoBruto ||
+      selectedSubRecipe.pesoBruto === prevRawSum ||
+      selectedSubRecipe.pesoBruto === 0;
+
+    const pb = wasTrackingRawSum ? newRawSum : (selectedSubRecipe.pesoBruto ?? newRawSum);
+    const currentPerda = selectedSubRecipe.perdaGrama ?? 0;
+    const rend = Math.max(1, pb - currentPerda);
+    const perdaPct = pb > 0 ? Number(((currentPerda / pb) * 100).toFixed(1)) : 0;
+    const costPerUnit = rend > 0 ? Number((totalCost / rend).toFixed(4)) : 0;
+
     const updated: SubRecipe = {
       ...selectedSubRecipe,
       items: nextItems,
+      totalCost,
+      pesoBruto: pb,
+      perdaPercentual: perdaPct,
+      rendimento: rend,
+      costPerUnit,
     };
     setSelectedSubRecipe(updated);
     setHasUnsavedSubChanges(true);
@@ -300,15 +408,31 @@ export const SubRecipesView: React.FC<SubRecipesViewProps> = ({
       onConfirm: () => {
         const nextItems = selectedSubRecipe.items.filter((_, idx) => idx !== itemIdx);
         const totalCost = Number(nextItems.reduce((acc, it) => acc + it.cost, 0).toFixed(2));
-        const costPerUnit =
-          selectedSubRecipe.rendimento > 0
-            ? Number((totalCost / selectedSubRecipe.rendimento).toFixed(4))
-            : 0;
+
+        const newRawSum = nextItems.reduce(
+          (acc, it) =>
+            acc +
+            (it.unit === selectedSubRecipe.unit ||
+            (it.unit === 'g' && selectedSubRecipe.unit === 'g') ||
+            (it.unit === 'ml' && selectedSubRecipe.unit === 'ml')
+              ? it.quantity
+              : 0),
+          0
+        );
+
+        const currentPerda = selectedSubRecipe.perdaGrama ?? 0;
+        const pb = newRawSum;
+        const rend = Math.max(1, pb - currentPerda);
+        const perdaPct = pb > 0 ? Number(((currentPerda / pb) * 100).toFixed(1)) : 0;
+        const costPerUnit = rend > 0 ? Number((totalCost / rend).toFixed(4)) : 0;
 
         const updated: SubRecipe = {
           ...selectedSubRecipe,
           items: nextItems,
           totalCost,
+          pesoBruto: pb,
+          perdaPercentual: perdaPct,
+          rendimento: rend,
           costPerUnit,
         };
         setSelectedSubRecipe(updated);
@@ -345,6 +469,7 @@ export const SubRecipesView: React.FC<SubRecipesViewProps> = ({
     e.preventDefault();
     if (!selectedSubRecipe || !newItemName) return;
 
+    const ingId = selectedIngredientId;
     const ingName = newItemName;
     const ingUnit = newItemUnit;
     const ingQty = newItemQuantity;
@@ -358,6 +483,7 @@ export const SubRecipesView: React.FC<SubRecipesViewProps> = ({
       confirmLabel: 'Confirmar Inclusão',
       onConfirm: () => {
         const newItem: SubRecipeItem = {
+          ingredientId: ingId || undefined,
           ingredientName: ingName,
           unit: ingUnit,
           quantity: ingQty,
@@ -366,15 +492,31 @@ export const SubRecipesView: React.FC<SubRecipesViewProps> = ({
 
         const nextItems = [...selectedSubRecipe.items, newItem];
         const totalCost = Number(nextItems.reduce((acc, it) => acc + it.cost, 0).toFixed(2));
-        const costPerUnit =
-          selectedSubRecipe.rendimento > 0
-            ? Number((totalCost / selectedSubRecipe.rendimento).toFixed(4))
-            : 0;
+
+        const newRawSum = nextItems.reduce(
+          (acc, it) =>
+            acc +
+            (it.unit === selectedSubRecipe.unit ||
+            (it.unit === 'g' && selectedSubRecipe.unit === 'g') ||
+            (it.unit === 'ml' && selectedSubRecipe.unit === 'ml')
+              ? it.quantity
+              : 0),
+          0
+        );
+
+        const currentPerda = selectedSubRecipe.perdaGrama ?? 0;
+        const pb = newRawSum;
+        const rend = Math.max(1, pb - currentPerda);
+        const perdaPct = pb > 0 ? Number(((currentPerda / pb) * 100).toFixed(1)) : 0;
+        const costPerUnit = rend > 0 ? Number((totalCost / rend).toFixed(4)) : 0;
 
         const updated: SubRecipe = {
           ...selectedSubRecipe,
           items: nextItems,
           totalCost,
+          pesoBruto: pb,
+          perdaPercentual: perdaPct,
+          rendimento: rend,
           costPerUnit,
         };
 
@@ -847,9 +989,6 @@ export const SubRecipesView: React.FC<SubRecipesViewProps> = ({
                         <span className="text-xs font-mono text-slate-400 shrink-0">
                           {selectedSubRecipe.unit}
                         </span>
-                      </div>
-                      <div className="text-[10px] text-slate-400 mt-1">
-                        Soma dos insumos: {rawSum} {selectedSubRecipe.unit}
                       </div>
                     </div>
 
