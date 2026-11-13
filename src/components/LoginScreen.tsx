@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { SystemUser } from '../data/initialData';
+import { STORAGE_KEYS } from '../services/storage';
 import { Lock, Mail, Eye, EyeOff, AlertCircle, ArrowRight, Sun, Moon } from 'lucide-react';
 
 interface LoginScreenProps {
@@ -15,9 +16,21 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   isDarkMode,
   onToggleTheme,
 }) => {
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(() => {
+    try {
+      return localStorage.getItem(STORAGE_KEYS.REMEMBERED_EMAIL) || '';
+    } catch {
+      return '';
+    }
+  });
   const [password, setPassword] = useState('');
-  const [remember, setRemember] = useState(false);
+  const [remember, setRemember] = useState(() => {
+    try {
+      return Boolean(localStorage.getItem(STORAGE_KEYS.REMEMBERED_EMAIL));
+    } catch {
+      return false;
+    }
+  });
   const [showPassword, setShowPassword] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -142,7 +155,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   onChange={(e) => setRemember(e.target.checked)}
                   className="rounded text-amber-500 focus:ring-amber-500 border-slate-300 dark:border-slate-700"
                 />
-                <span>Lembrar login</span>
+                <span>Lembrar meu e-mail</span>
               </label>
 
               <span className="text-[11px] text-slate-400">

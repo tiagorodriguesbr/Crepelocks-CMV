@@ -371,15 +371,15 @@ export default function App() {
     }
 
     try {
+      localStorage.removeItem(STORAGE_KEYS.REMEMBER_LOGIN);
+      localStorage.removeItem(STORAGE_KEYS.CURRENT_USER);
       if (typeof sessionStorage !== 'undefined') {
         sessionStorage.setItem(STORAGE_KEYS.CURRENT_USER, JSON.stringify(user));
       }
       if (remember) {
-        localStorage.setItem(STORAGE_KEYS.REMEMBER_LOGIN, 'true');
-        localStorage.setItem(STORAGE_KEYS.CURRENT_USER, JSON.stringify(user));
+        localStorage.setItem(STORAGE_KEYS.REMEMBERED_EMAIL, user.email);
       } else {
-        localStorage.removeItem(STORAGE_KEYS.REMEMBER_LOGIN);
-        localStorage.removeItem(STORAGE_KEYS.CURRENT_USER);
+        localStorage.removeItem(STORAGE_KEYS.REMEMBERED_EMAIL);
       }
     } catch (e) {
       console.error(e);
