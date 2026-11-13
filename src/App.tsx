@@ -370,18 +370,19 @@ export default function App() {
       setCurrentTab('pricing');
     }
 
-    if (remember) {
-      try {
+    try {
+      if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.setItem(STORAGE_KEYS.CURRENT_USER, JSON.stringify(user));
+      }
+      if (remember) {
+        localStorage.setItem(STORAGE_KEYS.REMEMBER_LOGIN, 'true');
         localStorage.setItem(STORAGE_KEYS.CURRENT_USER, JSON.stringify(user));
-      } catch (e) {
-        console.error(e);
-      }
-    } else {
-      try {
+      } else {
+        localStorage.removeItem(STORAGE_KEYS.REMEMBER_LOGIN);
         localStorage.removeItem(STORAGE_KEYS.CURRENT_USER);
-      } catch (e) {
-        console.error(e);
       }
+    } catch (e) {
+      console.error(e);
     }
 
     updateStateAndPersist((s) => ({
@@ -401,6 +402,10 @@ export default function App() {
   const handleLogout = () => {
     try {
       localStorage.removeItem(STORAGE_KEYS.CURRENT_USER);
+      localStorage.removeItem(STORAGE_KEYS.REMEMBER_LOGIN);
+      if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.removeItem(STORAGE_KEYS.CURRENT_USER);
+      }
     } catch (e) {
       console.error(e);
     }

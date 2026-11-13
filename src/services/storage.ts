@@ -245,6 +245,7 @@ export const STORAGE_KEYS = {
   CURRENT_STORE_ID: 'crepelocks_current_store_id_v5',
   USERS: 'crepelocks_users_v5',
   CURRENT_USER: 'crepelocks_current_user_v5',
+  REMEMBER_LOGIN: 'crepelocks_remember_login_v5',
   AUDIT_LOGS: 'crepelocks_audit_logs_v5',
   LAST_UPDATED_AT: 'crepelocks_last_updated_at_v5',
 };
@@ -821,14 +822,38 @@ export function loadInitialState(): AppState {
     setLocal(STORAGE_KEYS.USERS, users);
   }
 
-  let currentUser = getLocal<SystemUser | null>(STORAGE_KEYS.CURRENT_USER, null);
+  let currentUser: SystemUser | null = null;
+  try {
+    const sessionRaw = typeof sessionStorage !== 'undefined'
+      ? sessionStorage.getItem(STORAGE_KEYS.CURRENT_USER)
+      : null;
+    if (sessionRaw) {
+      currentUser = JSON.parse(sessionRaw);
+    } else if (localStorage.getItem(STORAGE_KEYS.REMEMBER_LOGIN) === 'true') {
+      currentUser = getLocal<SystemUser | null>(STORAGE_KEYS.CURRENT_USER, null);
+    } else {
+      // Remove legacy auto-persisted user so site opens on Login screen unless explicitly remembered
+      localStorage.removeItem(STORAGE_KEYS.CURRENT_USER);
+    }
+  } catch {
+    currentUser = null;
+  }
+
   if (currentUser) {
     const verified = users.find((u) => u.id === currentUser?.id || u.email.toLowerCase() === currentUser?.email.toLowerCase());
     if (verified) {
       currentUser = verified;
     } else {
       currentUser = null;
-      setLocal(STORAGE_KEYS.CURRENT_USER, null);
+      try {
+        localStorage.removeItem(STORAGE_KEYS.CURRENT_USER);
+        localStorage.removeItem(STORAGE_KEYS.REMEMBER_LOGIN);
+        if (typeof sessionStorage !== 'undefined') {
+          sessionStorage.removeItem(STORAGE_KEYS.CURRENT_USER);
+        }
+      } catch {
+        // ignore storage errors
+      }
     }
   }
 
@@ -873,7 +898,26 @@ export function saveStateToLocal(state: AppState) {
   setLocal(STORAGE_KEYS.STORES_DATA, updatedStores);
   setLocal(STORAGE_KEYS.CURRENT_STORE_ID, state.currentStoreId);
   setLocal(STORAGE_KEYS.USERS, state.users);
-  setLocal(STORAGE_KEYS.CURRENT_USER, state.currentUser);
+  try {
+    if (!state.currentUser) {
+      localStorage.removeItem(STORAGE_KEYS.CURRENT_USER);
+      localStorage.removeItem(STORAGE_KEYS.REMEMBER_LOGIN);
+      if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.removeItem(STORAGE_KEYS.CURRENT_USER);
+      }
+    } else {
+      if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.setItem(STORAGE_KEYS.CURRENT_USER, JSON.stringify(state.currentUser));
+      }
+      if (localStorage.getItem(STORAGE_KEYS.REMEMBER_LOGIN) === 'true') {
+        setLocal(STORAGE_KEYS.CURRENT_USER, state.currentUser);
+      } else {
+        localStorage.removeItem(STORAGE_KEYS.CURRENT_USER);
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
   setLocal(STORAGE_KEYS.AUDIT_LOGS, state.auditLogs);
   try {
     localStorage.setItem(STORAGE_KEYS.LAST_UPDATED_AT, new Date().toISOString());
