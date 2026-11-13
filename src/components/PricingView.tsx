@@ -105,16 +105,6 @@ export const PricingView: React.FC<PricingViewProps> = ({
   // Filter products by search & category
   const filteredProducts = useMemo(() => {
     return products.filter((p) => {
-      if (activeChannel === 'express') {
-        const isExpress =
-          p.classification === 'Crepe Midi' ||
-          p.classification === 'Crepe Midi Doce' ||
-          p.classification === 'Wraps' ||
-          p.classification === 'Menu Café' ||
-          p.name.toLowerCase().includes('express') ||
-          p.name.toLowerCase().includes('midi');
-        if (!isExpress) return false;
-      }
 
       const matchSearch =
         p.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -235,6 +225,23 @@ export const PricingView: React.FC<PricingViewProps> = ({
     });
   };
 
+  const channelTabLabels: Record<'delivery' | 'store' | 'express', string> = {
+    delivery: 'Precificação Delivery (iFood)',
+    store: 'Precificação Loja Física',
+    express: 'Precificação Express',
+  };
+
+  const handleSwitchChannel = (nextChannel: 'delivery' | 'store' | 'express') => {
+    if (nextChannel === activeChannel) return;
+    setGenericConfirm({
+      title: 'Alternar Canal de Precificação',
+      message: `Deseja alternar a tabela de "${channelTabLabels[activeChannel]}" para "${channelTabLabels[nextChannel]}"?`,
+      confirmLabel: 'Confirmar Troca de Canal',
+      variant: 'primary',
+      action: () => setActiveChannel(nextChannel),
+    });
+  };
+
   return (
     <div className="space-y-6">
       {/* Channel Switcher Tabs (2 Abas: Loja Física vs Delivery iFood) & Global Markup */}
@@ -242,7 +249,7 @@ export const PricingView: React.FC<PricingViewProps> = ({
         {/* Left Sub-tabs */}
         <div className="flex flex-wrap items-center gap-2">
           <button
-            onClick={() => setActiveChannel('delivery')}
+            onClick={() => handleSwitchChannel('delivery')}
             className={`flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl transition cursor-pointer ${
               activeChannel === 'delivery'
                 ? 'bg-red-600 text-white shadow-md shadow-red-600/20'
@@ -254,7 +261,7 @@ export const PricingView: React.FC<PricingViewProps> = ({
           </button>
 
           <button
-            onClick={() => setActiveChannel('store')}
+            onClick={() => handleSwitchChannel('store')}
             className={`flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl transition cursor-pointer ${
               activeChannel === 'store'
                 ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/20'
@@ -266,7 +273,7 @@ export const PricingView: React.FC<PricingViewProps> = ({
           </button>
 
           <button
-            onClick={() => setActiveChannel('express')}
+            onClick={() => handleSwitchChannel('express')}
             className={`flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl transition cursor-pointer ${
               activeChannel === 'express'
                 ? 'bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20'

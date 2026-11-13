@@ -7,6 +7,9 @@ import {
   resolveRecipeItemUnitCost,
   recalculateProductItemsCost,
   normalizeRecipeUnit,
+  doesRecipeItemApplyToChannel,
+  getProductItemsForChannel,
+  materializeExpressRecipeItems,
 } from '../services/storage';
 import { ConfirmModal } from './ConfirmModal';
 import {
@@ -110,19 +113,9 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
     return Array.from(set).sort();
   }, [products, categories]);
 
-  // Filter products by active tab & classification
+  // Filter products by classification & search (Express mirrors Loja Padrão catalog)
   const filteredProducts = useMemo(() => {
     return products.filter((p) => {
-      if (activeFichaTab === 'express') {
-        const isExpress =
-          p.classification === 'Crepe Midi' ||
-          p.classification === 'Crepe Midi Doce' ||
-          p.classification === 'Wraps' ||
-          p.classification === 'Menu Café' ||
-          p.name.toLowerCase().includes('express') ||
-          p.name.toLowerCase().includes('midi');
-        if (!isExpress) return false;
-      }
 
       const matchSearch =
         p.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -220,8 +213,17 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
   // Handle recipe weight changes (multiplies quantity by unit cost instantly)
   const handleWeightChange = (itemIdx: number, newWeight: number) => {
     if (!selectedProduct || !canEdit) return;
-    const nextItems = [...selectedProduct.items];
-    const currentItem = nextItems[itemIdx];
+
+    let baseItems = [...selectedProduct.items];
+    let targetIdx = itemIdx;
+
+    if (activeFichaTab === 'express' && !baseItems.some((it) => it.channel === 'express')) {
+      const forked = materializeExpressRecipeItems(baseItems, itemIdx);
+      baseItems = forked.items;
+      targetIdx = forked.mappedIdx;
+    }
+
+    const currentItem = baseItems[targetIdx];
     if (!currentItem) return;
 
     const { unitCost, lossMultiplier, matchedId } = resolveItemData({
@@ -231,7 +233,7 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
 
     const calculatedCost = Number((unitCost * newWeight * lossMultiplier).toFixed(2));
 
-    nextItems[itemIdx] = {
+    baseItems[targetIdx] = {
       ...currentItem,
       ingredientId: matchedId || currentItem.ingredientId,
       weight: newWeight,
@@ -240,7 +242,7 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
 
     const updated: Product = {
       ...selectedProduct,
-      items: nextItems,
+      items: baseItems,
     };
     setSelectedProduct(updated);
     setHasUnsavedRecipeChanges(true);
@@ -249,14 +251,24 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
   // Handle direct cost edit in recipe row
   const handleItemCostChange = (itemIdx: number, newCost: number) => {
     if (!selectedProduct || !canEdit) return;
-    const nextItems = [...selectedProduct.items];
-    nextItems[itemIdx] = {
-      ...nextItems[itemIdx],
+
+    let baseItems = [...selectedProduct.items];
+    let targetIdx = itemIdx;
+
+    if (activeFichaTab === 'express' && !baseItems.some((it) => it.channel === 'express')) {
+      const forked = materializeExpressRecipeItems(baseItems, itemIdx);
+      baseItems = forked.items;
+      targetIdx = forked.mappedIdx;
+    }
+
+    if (!baseItems[targetIdx]) return;
+    baseItems[targetIdx] = {
+      ...baseItems[targetIdx],
       cost: newCost,
     };
     const updated: Product = {
       ...selectedProduct,
-      items: nextItems,
+      items: baseItems,
     };
     setSelectedProduct(updated);
     setHasUnsavedRecipeChanges(true);
@@ -283,11 +295,9 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
       items: refreshedItems,
     };
 
+    const hasExplicitExpress = refreshedItems.some((it) => it.channel === 'express');
     const totalInsumos = refreshedItems
-      .filter((it) => {
-        const itChan = it.channel || 'all';
-        return itChan === 'all' || itChan === activeFichaTab;
-      })
+      .filter((it) => doesRecipeItemApplyToChannel(it, activeFichaTab, hasExplicitExpress))
       .reduce((acc, it) => acc + (it.cost || 0), 0);
 
     setGenericConfirm({
@@ -316,7 +326,16 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
       variant: 'danger',
       confirmLabel: 'Sim, Remover',
       onConfirm: () => {
-        const nextItems = selectedProduct.items.filter((_, idx) => idx !== itemIdx);
+        let baseItems = [...selectedProduct.items];
+        let targetIdx = itemIdx;
+
+        if (activeFichaTab === 'express' && !baseItems.some((it) => it.channel === 'express')) {
+          const forked = materializeExpressRecipeItems(baseItems, itemIdx);
+          baseItems = forked.items;
+          targetIdx = forked.mappedIdx;
+        }
+
+        const nextItems = baseItems.filter((_, idx) => idx !== targetIdx);
         const updated: Product = {
           ...selectedProduct,
           items: nextItems,
@@ -335,7 +354,7 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
   const [selectedItemId, setSelectedItemId] = useState('');
   const [selectedWeight, setSelectedWeight] = useState<number>(50);
   const [selectedItemChannel, setSelectedItemChannel] = useState<'all' | 'loja' | 'delivery' | 'express'>('all');
-  const [filterRecipeByActiveFicha, setFilterRecipeByActiveFicha] = useState<boolean>(false);
+  const [filterRecipeByActiveFicha, setFilterRecipeByActiveFicha] = useState<boolean>(true);
 
   // Handle direct channel edit in recipe row with confirmation
   const handleItemChannelChange = (itemIdx: number, newChannel: 'all' | 'loja' | 'delivery' | 'express') => {
@@ -415,9 +434,17 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
       channel: selectedItemChannel,
     };
 
+    let baseItems = [...selectedProduct.items];
+    if (
+      (activeFichaTab === 'express' || selectedItemChannel === 'express') &&
+      !baseItems.some((it) => it.channel === 'express')
+    ) {
+      baseItems = materializeExpressRecipeItems(baseItems).items;
+    }
+
     const updated: Product = {
       ...selectedProduct,
-      items: [...selectedProduct.items, newItem],
+      items: [...baseItems, newItem],
     };
 
     setSelectedProduct(updated);
@@ -471,13 +498,37 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
   };
 
 
+  const fichaTabLabels: Record<'loja' | 'delivery' | 'express', string> = {
+    delivery: 'Ficha Técnica Delivery',
+    loja: 'Ficha Técnica Loja Padrão',
+    express: 'Ficha Técnica Express',
+  };
+
+  const handleSwitchFichaTab = (nextTab: 'loja' | 'delivery' | 'express') => {
+    if (nextTab === activeFichaTab) return;
+    setGenericConfirm({
+      isOpen: true,
+      title: 'Alternar Ficha Técnica',
+      message: hasUnsavedRecipeChanges
+        ? `Você possui alterações não salvas na ficha atual. Deseja mesmo alternar de "${fichaTabLabels[activeFichaTab]}" para "${fichaTabLabels[nextTab]}"?`
+        : `Deseja alternar a visualização de "${fichaTabLabels[activeFichaTab]}" para "${fichaTabLabels[nextTab]}"?`,
+      variant: hasUnsavedRecipeChanges ? 'warning' : 'primary',
+      confirmLabel: 'Confirmar Troca de Ficha',
+      onConfirm: () => {
+        setActiveFichaTab(nextTab);
+        setHasUnsavedRecipeChanges(false);
+        setGenericConfirm(null);
+      },
+    });
+  };
+
   return (
     <div className="space-y-6">
       {/* 3 Sub-Tabs Header (Loja Padrão vs Delivery vs Express) */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-2.5 shadow-xs flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-1.5">
           <button
-            onClick={() => setActiveFichaTab('delivery')}
+            onClick={() => handleSwitchFichaTab('delivery')}
             className={`flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-xl transition cursor-pointer ${
               activeFichaTab === 'delivery'
                 ? 'bg-red-600 text-white shadow-md shadow-red-600/20'
@@ -489,7 +540,7 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
           </button>
 
           <button
-            onClick={() => setActiveFichaTab('loja')}
+            onClick={() => handleSwitchFichaTab('loja')}
             className={`flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-xl transition cursor-pointer ${
               activeFichaTab === 'loja'
                 ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/20'
@@ -501,7 +552,7 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
           </button>
 
           <button
-            onClick={() => setActiveFichaTab('express')}
+            onClick={() => handleSwitchFichaTab('express')}
             className={`flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-xl transition cursor-pointer ${
               activeFichaTab === 'express'
                 ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/20'
@@ -509,7 +560,7 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
             }`}
           >
             <Zap className="w-4 h-4" />
-            <span>Ficha Técnica Express (Midi & Wraps)</span>
+            <span>Ficha Técnica Express</span>
           </button>
         </div>
 
@@ -629,7 +680,7 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
                         <div className="flex items-center gap-2">
                           <span>{p.name}</span>
                           <span className="text-[10px] text-slate-400 font-normal">
-                            ({p.items.length} insumos)
+                            ({getProductItemsForChannel(p, activeFichaTab).length} insumos)
                           </span>
                         </div>
                       </td>
@@ -811,7 +862,7 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div className="flex items-center gap-3">
                   <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                    Composição da Receita ({selectedProduct.items.length} insumos)
+                    Composição da Receita ({getProductItemsForChannel(selectedProduct, activeFichaTab).length} insumos)
                   </h4>
                   <label className="inline-flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 cursor-pointer select-none">
                     <input
@@ -990,8 +1041,14 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
                         .map((item, originalIdx) => ({ item, originalIdx }))
                         .filter(({ item }) => {
                           if (!filterRecipeByActiveFicha) return true;
-                          const itChan = item.channel || 'all';
-                          return itChan === 'all' || itChan === activeFichaTab;
+                          const hasExplicitExpress = selectedProduct.items.some(
+                            (it) => it.channel === 'express'
+                          );
+                          return doesRecipeItemApplyToChannel(
+                            item,
+                            activeFichaTab,
+                            hasExplicitExpress
+                          );
                         })
                         .map(({ item, originalIdx }) => {
                           const resolved = resolveItemData(item);
@@ -1093,12 +1150,18 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
                     )}
                   </tbody>
                   {selectedProduct.items.length > 0 && (() => {
+                    const hasExplicitExpress = selectedProduct.items.some(
+                      (it) => it.channel === 'express'
+                    );
                     const displayedRows = selectedProduct.items
                       .map((item, originalIdx) => ({ item, originalIdx }))
                       .filter(({ item }) => {
                         if (!filterRecipeByActiveFicha) return true;
-                        const itChan = item.channel || 'all';
-                        return itChan === 'all' || itChan === activeFichaTab;
+                        return doesRecipeItemApplyToChannel(
+                          item,
+                          activeFichaTab,
+                          hasExplicitExpress
+                        );
                       });
                     const totalWeight = displayedRows.reduce((acc, { item }) => acc + (item.weight || 0), 0);
                     const totalCost = displayedRows.reduce((acc, { item }) => acc + (item.cost || 0), 0);

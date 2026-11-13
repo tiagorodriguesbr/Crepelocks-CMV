@@ -1,6 +1,7 @@
 import {
   Ingredient,
   Product,
+  RecipeItem,
   SystemUser,
   AuditLog,
   SubRecipe,
@@ -1096,6 +1097,82 @@ export interface PricingRowMetrics {
   cmvTabela: number; // ((custoInsumos + custoKitViagem) / tabelaPreco) * 100
 }
 
+/**
+ * Determina se um item da ficha técnica pertence ao canal informado.
+ * Regra Express: se o produto ainda não possui itens exclusivos de 'express',
+ * a Ficha Técnica Express espelha exatamente a Ficha Técnica Loja Padrão ('all' e 'loja').
+ */
+export function doesRecipeItemApplyToChannel(
+  item: RecipeItem,
+  channel: 'delivery' | 'store' | 'loja' | 'express',
+  hasExplicitExpressItems: boolean
+): boolean {
+  const normChannel = channel === 'store' ? 'loja' : channel;
+  const itemChan = item.channel || 'all';
+
+  if (normChannel === 'express') {
+    if (hasExplicitExpressItems) {
+      return itemChan === 'express' || itemChan === 'all';
+    }
+    return itemChan === 'all' || itemChan === 'loja';
+  }
+
+  return itemChan === 'all' || itemChan === normChannel;
+}
+
+/**
+ * Retorna os itens da ficha técnica aplicáveis a determinado canal.
+ */
+export function getProductItemsForChannel(
+  product: Product,
+  channel: 'delivery' | 'store' | 'loja' | 'express'
+): RecipeItem[] {
+  const hasExplicitExpress = product.items.some((it) => it.channel === 'express');
+  return product.items.filter((it) =>
+    doesRecipeItemApplyToChannel(it, channel, hasExplicitExpress)
+  );
+}
+
+/**
+ * Ao editar manualmente a Ficha Técnica Express pela primeira vez em um produto,
+ * materializa cópias independentes ('express') a partir da Loja Padrão ('all' / 'loja'),
+ * preservando intactas a Loja Padrão e o Delivery.
+ */
+export function materializeExpressRecipeItems(
+  items: RecipeItem[],
+  targetOriginalIdx?: number
+): { items: RecipeItem[]; mappedIdx: number } {
+  const hasExplicitExpress = items.some((it) => it.channel === 'express');
+  if (hasExplicitExpress) {
+    return { items, mappedIdx: targetOriginalIdx ?? -1 };
+  }
+
+  const nextItems: RecipeItem[] = [];
+  let mappedIdx = -1;
+
+  items.forEach((it, idx) => {
+    const ch = it.channel || 'all';
+    if (ch === 'all') {
+      nextItems.push({ ...it, channel: 'loja' });
+      nextItems.push({ ...it, channel: 'delivery' });
+      const expressIdx = nextItems.length;
+      nextItems.push({ ...it, channel: 'express' });
+      if (idx === targetOriginalIdx) mappedIdx = expressIdx;
+    } else if (ch === 'loja') {
+      nextItems.push({ ...it, channel: 'loja' });
+      const expressIdx = nextItems.length;
+      nextItems.push({ ...it, channel: 'express' });
+      if (idx === targetOriginalIdx) mappedIdx = expressIdx;
+    } else {
+      const keptIdx = nextItems.length;
+      nextItems.push(it);
+      if (idx === targetOriginalIdx) mappedIdx = keptIdx;
+    }
+  });
+
+  return { items: nextItems, mappedIdx };
+}
+
 export function calculateProductPricing(
   product: Product,
   ingredients: Ingredient[],
@@ -1104,19 +1181,10 @@ export function calculateProductPricing(
   globalMarkupOverride?: number,
   subRecipes?: SubRecipe[]
 ): PricingRowMetrics {
-  // Normalize target channel: 'store' and 'loja' are equivalent (Loja Padrão)
-  const normChannel = channel === 'store' ? 'loja' : channel;
+  const channelItems = getProductItemsForChannel(product, channel);
 
   let custoInsumos = 0;
-  for (const item of product.items) {
-    // Channel / Ficha scoping:
-    // If item.channel is defined and not 'all', verify if it applies to this channel
-    if (item.channel && item.channel !== 'all') {
-      if (item.channel !== normChannel) {
-        continue; // Skip items specific to other fichas/channels
-      }
-    }
-
+  for (const item of channelItems) {
     const resolved = resolveRecipeItemUnitCost(item, ingredients, subRecipes);
     custoInsumos += resolved.calculatedCost;
   }
