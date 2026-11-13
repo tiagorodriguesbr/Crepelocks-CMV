@@ -17,6 +17,7 @@ import {
   Globe,
 } from 'lucide-react';
 import { ConfirmModal } from './ConfirmModal';
+import { normalizeRecipeUnit } from '../services/storage';
 
 interface IngredientsViewProps {
   ingredients: Ingredient[];
@@ -51,7 +52,7 @@ export const IngredientsView: React.FC<IngredientsViewProps> = ({
   const [editCatVal, setEditCatVal] = useState<string>('');
 
   // Draft price inputs for table and confirmation state
-  const [draftPrices, setDraftPrices] = useState<Record<string, number>>({});
+  const [draftPrices, setDraftPrices] = useState<Record<string, string>>({});
   const [genericConfirm, setGenericConfirm] = useState<{
     isOpen: boolean;
     title: string;
@@ -169,12 +170,13 @@ export const IngredientsView: React.FC<IngredientsViewProps> = ({
       onUpdateProduct({ ...product, items: nextItems });
     } else {
       const unitCost = linkingIngredient.cost;
-      const computedCost = Number((unitCost * linkingWeight).toFixed(4));
+      const lossMult = 1 + (linkingIngredient.lossFactor || 0);
+      const computedCost = Number((unitCost * linkingWeight * lossMult).toFixed(2));
       const newItem: RecipeItem = {
         ingredientId: linkingIngredient.id,
         ingredientName: linkingIngredient.name,
         weight: linkingWeight,
-        unit: linkingUnit,
+        unit: normalizeRecipeUnit(linkingUnit),
         cost: computedCost,
         channel: fichaToUse,
       };
@@ -187,7 +189,8 @@ export const IngredientsView: React.FC<IngredientsViewProps> = ({
     const ingNameNorm = linkingIngredient.name.toLowerCase().trim();
     const fichaToUse = specificFicha || targetFicha;
     const unitCost = linkingIngredient.cost;
-    const computedCost = Number((unitCost * linkingWeight).toFixed(4));
+    const lossMult = 1 + (linkingIngredient.lossFactor || 0);
+    const computedCost = Number((unitCost * linkingWeight * lossMult).toFixed(2));
 
     const nextItems = product.items.map((it) => {
       const matchesName =
@@ -198,7 +201,7 @@ export const IngredientsView: React.FC<IngredientsViewProps> = ({
         return {
           ...it,
           weight: linkingWeight,
-          unit: linkingUnit,
+          unit: normalizeRecipeUnit(linkingUnit),
           cost: computedCost,
           channel: fichaToUse,
         };
@@ -214,7 +217,8 @@ export const IngredientsView: React.FC<IngredientsViewProps> = ({
       return;
     const ingNameNorm = linkingIngredient.name.toLowerCase().trim();
     const unitCost = linkingIngredient.cost;
-    const computedCost = Number((unitCost * linkingWeight).toFixed(4));
+    const lossMult = 1 + (linkingIngredient.lossFactor || 0);
+    const computedCost = Number((unitCost * linkingWeight * lossMult).toFixed(2));
 
     setGenericConfirm({
       isOpen: true,
@@ -318,22 +322,34 @@ export const IngredientsView: React.FC<IngredientsViewProps> = ({
     const isPerUnit = unit === 'un';
     const costPerGram = isPerUnit ? newPrice : Number((newPrice / 1000).toFixed(4));
     onUpdateIngredient(id, {
-      costPerKg: newPrice,
+      costPerKg: Number(newPrice.toFixed(2)),
       cost: costPerGram,
     });
   };
 
   const handleCommitPrice = (ing: Ingredient) => {
-    const currentPrice = ing.costPerKg ?? (ing.unit === 'g' || ing.unit === 'ml' ? ing.cost * 1000 : ing.cost);
-    const newPrice = draftPrices[ing.id];
-    if (newPrice === undefined || Number(newPrice.toFixed(2)) === Number(currentPrice.toFixed(2))) {
+    if (ing.isSubRecipe) return;
+    const rawDraft = draftPrices[ing.id];
+    if (rawDraft === undefined) return;
+
+    const currentPrice =
+      ing.costPerKg ?? (ing.unit === 'g' || ing.unit === 'ml' ? ing.cost * 1000 : ing.cost);
+    const parsed = parseFloat(rawDraft.replace(',', '.'));
+
+    if (isNaN(parsed) || parsed < 0 || Math.abs(parsed - currentPrice) < 0.005) {
+      setDraftPrices((prev) => {
+        const next = { ...prev };
+        delete next[ing.id];
+        return next;
+      });
       return;
     }
 
+    const newPrice = Number(parsed.toFixed(2));
     setGenericConfirm({
       isOpen: true,
       title: 'Alterar Custo do Insumo',
-      message: `Deseja confirmar a alteração no custo de "${ing.name}"?\n- Custo anterior: R$ ${currentPrice.toFixed(2)}/${ing.unit === 'g' ? 'kg' : ing.unit}\n- Novo custo: R$ ${newPrice.toFixed(2)}/${ing.unit === 'g' ? 'kg' : ing.unit}`,
+      message: `Deseja confirmar a alteração no custo de "${ing.name}"?\n- Custo anterior: R$ ${currentPrice.toFixed(2)}/${ing.unit === 'g' ? 'kg' : ing.unit}\n- Novo custo: R$ ${newPrice.toFixed(2)}/${ing.unit === 'g' ? 'kg' : ing.unit}\n\nIsso atualizará automaticamente o Cálculo de Receitas e todas as Fichas Técnicas vinculadas.`,
       variant: 'warning',
       confirmLabel: 'Confirmar Custo',
       onConfirm: () => {
@@ -571,25 +587,68 @@ export const IngredientsView: React.FC<IngredientsViewProps> = ({
                         {ing.unit}
                       </td>
 
-                      {/* Direct inline input for price per kg / unit (Excel style) */}
+                      {/* Direct inline input for price per kg / unit (Excel style with confirmation) */}
                       <td className="py-3.5 px-3 text-right">
-                        <div className="flex items-center justify-end gap-1">
-                          <span className="text-xs text-slate-400 font-mono">R$</span>
-                          <input
-                            type="number"
-                            step="0.01"
-                            disabled={!canEdit}
-                            value={displayCostKg}
-                            onChange={(e) =>
-                              handlePriceChange(
-                                ing.id,
-                                ing.unit,
-                                parseFloat(e.target.value) || 0
-                              )
-                            }
-                            className="w-28 px-2 py-1 text-right text-xs font-mono font-bold bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-emerald-600 dark:text-emerald-400 focus:outline-none focus:border-red-500"
-                          />
-                        </div>
+                        {ing.isSubRecipe ? (
+                          <div className="flex flex-col items-end gap-0.5">
+                            <span className="text-xs font-mono font-bold text-amber-600 dark:text-amber-400">
+                              R$ {Number(displayCostKg).toFixed(2)}
+                            </span>
+                            <span className="text-[10px] font-semibold text-amber-600/80 dark:text-amber-400/80">
+                              Via Cálculo de Receitas
+                            </span>
+                          </div>
+                        ) : (
+                          <div className="flex items-center justify-end gap-1">
+                            <span className="text-xs text-slate-400 font-mono">R$</span>
+                            <input
+                              type="number"
+                              step="0.01"
+                              disabled={!canEdit}
+                              value={
+                                draftPrices[ing.id] !== undefined
+                                  ? draftPrices[ing.id]
+                                  : Number(displayCostKg).toFixed(2)
+                              }
+                              onChange={(e) =>
+                                setDraftPrices((prev) => ({
+                                  ...prev,
+                                  [ing.id]: e.target.value,
+                                }))
+                              }
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.currentTarget.blur();
+                                } else if (e.key === 'Escape') {
+                                  setDraftPrices((prev) => {
+                                    const next = { ...prev };
+                                    delete next[ing.id];
+                                    return next;
+                                  });
+                                }
+                              }}
+                              onBlur={() => handleCommitPrice(ing)}
+                              className={`w-28 px-2 py-1 text-right text-xs font-mono font-bold bg-white dark:bg-slate-800 border rounded-lg focus:outline-none focus:border-red-500 ${
+                                draftPrices[ing.id] !== undefined
+                                  ? 'border-amber-500 text-amber-600 dark:text-amber-400'
+                                  : 'border-slate-300 dark:border-slate-700 text-emerald-600 dark:text-emerald-400'
+                              }`}
+                            />
+                            {canEdit && draftPrices[ing.id] !== undefined && (
+                              <button
+                                type="button"
+                                onMouseDown={(e) => {
+                                  e.preventDefault();
+                                  handleCommitPrice(ing);
+                                }}
+                                className="p-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-md cursor-pointer"
+                                title="Confirmar novo custo"
+                              >
+                                <Check className="w-3 h-3" />
+                              </button>
+                            )}
+                          </div>
+                        )}
                       </td>
 
                       {/* Cost per Gram */}

@@ -20,8 +20,14 @@ import {
   Truck,
   Store,
   Zap,
+  RefreshCw,
 } from 'lucide-react';
 import { ConfirmModal } from './ConfirmModal';
+import {
+  resolveRecipeItemUnitCost,
+  normalizeRecipeUnit,
+  recalculateSubRecipeTotals,
+} from '../services/storage';
 
 interface SubRecipesViewProps {
   subRecipes: SubRecipe[];
@@ -107,80 +113,61 @@ export const SubRecipesView: React.FC<SubRecipesViewProps> = ({
     });
   }, [subRecipes, searchTerm, selectedCategory]);
 
-  // Helper to compute raw items weight sum
+  // Helper to compute raw items weight sum (with kg->g / l->ml normalization)
   const getRawItemsWeightSum = (sr: SubRecipe) => {
+    const targetUnit = normalizeRecipeUnit(sr.unit);
     return sr.items.reduce(
       (acc, it) =>
-        acc +
-        (it.unit === sr.unit ||
-        (it.unit === 'g' && sr.unit === 'g') ||
-        (it.unit === 'ml' && sr.unit === 'ml')
-          ? it.quantity
-          : 0),
+        acc + (normalizeRecipeUnit(it.unit) === targetUnit ? it.quantity : 0),
       0
     );
   };
 
-  // Helper to resolve unit cost for a sub-recipe item from Base de Custos (ingredients)
+  // Helper unificado: resolve o custo unitário (incluindo fator de perda) evitando auto-referência circular
   const getSubItemUnitCost = (item: SubRecipeItem): number => {
-    // 1. Direct ID match if ingredientId is present
-    if (item.ingredientId) {
-      const byId = ingredients.find((i) => i.id === item.ingredientId);
-      if (byId) {
-        if (byId.cost > 0) return byId.cost;
-        if (byId.costPerKg && byId.costPerKg > 0) {
-          return byId.unit === 'un' ? byId.costPerKg : byId.costPerKg / 1000;
-        }
-      }
-    }
-
-    const cleanItemName = item.ingredientName.trim().toLowerCase();
-    if (!cleanItemName) return 0;
-
-    // 2. Exact name match
-    const exact = ingredients.find(
-      (i) => i.name.trim().toLowerCase() === cleanItemName
+    const resolved = resolveRecipeItemUnitCost(
+      item,
+      ingredients,
+      subRecipes,
+      selectedSubRecipe?.id
     );
-    if (exact) {
-      if (exact.cost > 0) return exact.cost;
-      if (exact.costPerKg && exact.costPerKg > 0) {
-        return exact.unit === 'un' ? exact.costPerKg : exact.costPerKg / 1000;
-      }
-    }
+    return resolved.unitCost * resolved.lossMultiplier;
+  };
 
-    // 3. Partial or substring match (e.g. "Chocolate" matches "Chocolate em Barra")
-    const partial = ingredients.find((i) => {
-      const n = i.name.trim().toLowerCase();
-      return n.includes(cleanItemName) || cleanItemName.includes(n);
+  // Atualiza todos os itens da batelada com os custos atuais da Base de Custos / Sub-receitas
+  const handleRefreshSubCostsFromBase = () => {
+    if (!selectedSubRecipe || !canEdit) return;
+    setGenericConfirm({
+      isOpen: true,
+      title: 'Atualizar Preços da Base de Custos',
+      message: `Deseja recalcular todos os ${selectedSubRecipe.items.length} ingredientes de "${selectedSubRecipe.name}" usando os preços atuais da Base de Custos?`,
+      variant: 'primary',
+      confirmLabel: 'Atualizar Custos',
+      onConfirm: () => {
+        const nextItems = selectedSubRecipe.items.map((item) => {
+          const resolved = resolveRecipeItemUnitCost(
+            item,
+            ingredients,
+            subRecipes,
+            selectedSubRecipe.id
+          );
+          return {
+            ...item,
+            ingredientId: resolved.matchedId || item.ingredientId,
+            unit: item.unit ? normalizeRecipeUnit(item.unit) : resolved.unit,
+            cost: resolved.calculatedCost,
+          };
+        });
+        const updated = recalculateSubRecipeTotals({
+          ...selectedSubRecipe,
+          items: nextItems,
+        });
+        setSelectedSubRecipe(updated);
+        onUpdateSubRecipe(updated);
+        setHasUnsavedSubChanges(false);
+        setGenericConfirm(null);
+      },
     });
-    if (partial) {
-      if (partial.cost > 0) return partial.cost;
-      if (partial.costPerKg && partial.costPerKg > 0) {
-        return partial.unit === 'un' ? partial.costPerKg : partial.costPerKg / 1000;
-      }
-    }
-
-    // 4. Token match (split by spaces, e.g. "Creme de Leite" matches "Creme de Leite UHT")
-    const tokens = cleanItemName.split(/\s+/).filter((t) => t.length > 2);
-    if (tokens.length > 0) {
-      const tokenMatch = ingredients.find((i) => {
-        const n = i.name.trim().toLowerCase();
-        return tokens.every((t) => n.includes(t));
-      });
-      if (tokenMatch) {
-        if (tokenMatch.cost > 0) return tokenMatch.cost;
-        if (tokenMatch.costPerKg && tokenMatch.costPerKg > 0) {
-          return tokenMatch.unit === 'un' ? tokenMatch.costPerKg : tokenMatch.costPerKg / 1000;
-        }
-      }
-    }
-
-    // 5. Fallback: preserve existing unit cost ratio if quantity > 0
-    if (item.quantity > 0 && item.cost > 0) {
-      return item.cost / item.quantity;
-    }
-
-    return 0;
   };
 
   // Recalculate item cost or quantity in draft
@@ -210,34 +197,33 @@ export const SubRecipesView: React.FC<SubRecipesViewProps> = ({
     const currentItem = selectedSubRecipe.items[itemIdx];
     if (!currentItem) return;
 
-    const unitCost = getSubItemUnitCost(currentItem);
-    const newCost = Number((unitCost * newQty).toFixed(2));
+    const resolved = resolveRecipeItemUnitCost(
+      { ...currentItem, quantity: newQty },
+      ingredients,
+      subRecipes,
+      selectedSubRecipe.id
+    );
 
     const nextItems = [...selectedSubRecipe.items];
     nextItems[itemIdx] = {
       ...currentItem,
+      ingredientId: resolved.matchedId || currentItem.ingredientId,
       quantity: newQty,
-      cost: newCost,
+      cost: resolved.calculatedCost,
     };
 
     const totalCost = Number(
       nextItems.reduce((acc, it) => acc + it.cost, 0).toFixed(2)
     );
 
-    // Compute new raw items weight sum
+    const targetUnit = normalizeRecipeUnit(selectedSubRecipe.unit);
     const newRawSum = nextItems.reduce(
       (acc, it) =>
-        acc +
-        (it.unit === selectedSubRecipe.unit ||
-        (it.unit === 'g' && selectedSubRecipe.unit === 'g') ||
-        (it.unit === 'ml' && selectedSubRecipe.unit === 'ml')
-          ? it.quantity
-          : 0),
+        acc + (normalizeRecipeUnit(it.unit) === targetUnit ? it.quantity : 0),
       0
     );
 
     const prevRawSum = getRawItemsWeightSum(selectedSubRecipe);
-    // Auto-sync pesoBruto if it was tracking rawSum or if it was unset
     const wasTrackingRawSum =
       !selectedSubRecipe.pesoBruto ||
       selectedSubRecipe.pesoBruto === prevRawSum ||
@@ -409,14 +395,10 @@ export const SubRecipesView: React.FC<SubRecipesViewProps> = ({
         const nextItems = selectedSubRecipe.items.filter((_, idx) => idx !== itemIdx);
         const totalCost = Number(nextItems.reduce((acc, it) => acc + it.cost, 0).toFixed(2));
 
+        const targetUnit = normalizeRecipeUnit(selectedSubRecipe.unit);
         const newRawSum = nextItems.reduce(
           (acc, it) =>
-            acc +
-            (it.unit === selectedSubRecipe.unit ||
-            (it.unit === 'g' && selectedSubRecipe.unit === 'g') ||
-            (it.unit === 'ml' && selectedSubRecipe.unit === 'ml')
-              ? it.quantity
-              : 0),
+            acc + (normalizeRecipeUnit(it.unit) === targetUnit ? it.quantity : 0),
           0
         );
 
@@ -444,14 +426,23 @@ export const SubRecipesView: React.FC<SubRecipesViewProps> = ({
   };
 
 
-  // When an ingredient from the Base de Custos is selected, auto-fill unit & compute item cost
+  // When an ingredient from the Base de Custos is selected, auto-fill normalized unit & compute item cost
   const handleSelectBaseIngredient = (ingId: string) => {
     setSelectedIngredientId(ingId);
     const found = ingredients.find((i) => i.id === ingId);
     if (found) {
       setNewItemName(found.name);
-      setNewItemUnit(found.unit);
-      const computedCost = Number((found.cost * newItemQuantity).toFixed(2));
+      setNewItemUnit(normalizeRecipeUnit(found.unit));
+      const unitCost =
+        found.cost > 0
+          ? found.cost
+          : found.costPerKg
+          ? found.unit === 'un'
+            ? found.costPerKg
+            : found.costPerKg / 1000
+          : 0;
+      const lossMult = 1 + (found.lossFactor || 0);
+      const computedCost = Number((unitCost * newItemQuantity * lossMult).toFixed(2));
       setNewItemCost(computedCost);
     }
   };
@@ -460,7 +451,16 @@ export const SubRecipesView: React.FC<SubRecipesViewProps> = ({
     setNewItemQuantity(qty);
     const found = ingredients.find((i) => i.id === selectedIngredientId);
     if (found) {
-      const computedCost = Number((found.cost * qty).toFixed(2));
+      const unitCost =
+        found.cost > 0
+          ? found.cost
+          : found.costPerKg
+          ? found.unit === 'un'
+            ? found.costPerKg
+            : found.costPerKg / 1000
+          : 0;
+      const lossMult = 1 + (found.lossFactor || 0);
+      const computedCost = Number((unitCost * qty * lossMult).toFixed(2));
       setNewItemCost(computedCost);
     }
   };
@@ -493,14 +493,10 @@ export const SubRecipesView: React.FC<SubRecipesViewProps> = ({
         const nextItems = [...selectedSubRecipe.items, newItem];
         const totalCost = Number(nextItems.reduce((acc, it) => acc + it.cost, 0).toFixed(2));
 
+        const targetUnit = normalizeRecipeUnit(selectedSubRecipe.unit);
         const newRawSum = nextItems.reduce(
           (acc, it) =>
-            acc +
-            (it.unit === selectedSubRecipe.unit ||
-            (it.unit === 'g' && selectedSubRecipe.unit === 'g') ||
-            (it.unit === 'ml' && selectedSubRecipe.unit === 'ml')
-              ? it.quantity
-              : 0),
+            acc + (normalizeRecipeUnit(it.unit) === targetUnit ? it.quantity : 0),
           0
         );
 
@@ -563,12 +559,12 @@ export const SubRecipesView: React.FC<SubRecipesViewProps> = ({
       const nextItems = product.items.filter((_, idx) => idx !== existingIndex);
       onUpdateProduct({ ...product, items: nextItems });
     } else {
-      const cost = Number((selectedSubRecipe.costPerUnit * linkingGrams).toFixed(4));
+      const cost = Number((selectedSubRecipe.costPerUnit * linkingGrams).toFixed(2));
       const newItem = {
         ingredientId: selectedSubRecipe.id,
         ingredientName: selectedSubRecipe.name,
         weight: linkingGrams,
-        unit: selectedSubRecipe.unit,
+        unit: normalizeRecipeUnit(selectedSubRecipe.unit),
         cost,
         channel: fichaToUse,
       };
@@ -750,6 +746,7 @@ export const SubRecipesView: React.FC<SubRecipesViewProps> = ({
                       onClick={() => {
                         setSelectedSubRecipe(sr);
                         setIsEditingName(false);
+                        setHasUnsavedSubChanges(false);
                       }}
                       className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition cursor-pointer group"
                     >
@@ -1100,18 +1097,29 @@ export const SubRecipesView: React.FC<SubRecipesViewProps> = ({
 
             {/* Scrollable Ingredients Breakdown Table */}
             <div className="flex-1 overflow-y-auto py-4 space-y-3">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
                   Ingredientes da Batelada ({selectedSubRecipe.items.length})
                 </h4>
                 {canEdit && (
-                  <button
-                    onClick={() => setIsAddingItem(true)}
-                    className="inline-flex items-center gap-1 px-3 py-1 text-xs font-bold rounded-lg bg-amber-500/15 text-amber-800 dark:text-amber-300 hover:bg-amber-500/25 border border-amber-300 dark:border-amber-800 transition cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    Adicionar Insumo da Base
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleRefreshSubCostsFromBase}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-bold rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 transition cursor-pointer"
+                      title="Recalcula todos os ingredientes desta batelada usando os preços atuais da Base de Custos"
+                    >
+                      <RefreshCw className="w-3 h-3" />
+                      <span>Atualizar Preços da Base</span>
+                    </button>
+                    <button
+                      onClick={() => setIsAddingItem(true)}
+                      className="inline-flex items-center gap-1 px-3 py-1 text-xs font-bold rounded-lg bg-amber-500/15 text-amber-800 dark:text-amber-300 hover:bg-amber-500/25 border border-amber-300 dark:border-amber-800 transition cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Adicionar Insumo da Base
+                    </button>
+                  </div>
                 )}
               </div>
 

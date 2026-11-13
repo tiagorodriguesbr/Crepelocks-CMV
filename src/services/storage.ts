@@ -246,6 +246,7 @@ export const STORAGE_KEYS = {
   USERS: 'crepelocks_users_v5',
   CURRENT_USER: 'crepelocks_current_user_v5',
   AUDIT_LOGS: 'crepelocks_audit_logs_v5',
+  LAST_UPDATED_AT: 'crepelocks_last_updated_at_v5',
 };
 
 export interface AppState {
@@ -283,7 +284,359 @@ function setLocal<T>(key: string, val: T): void {
 }
 
 /**
- * Automatically recalculates every item's cost in a product based on the unit cost from ingredients or subRecipes.
+ * Normaliza a unidade de compra (kg, l, un) para unidade de uso em ficha técnica (g, ml, un).
+ */
+export function normalizeRecipeUnit(unit?: string): string {
+  const u = (unit || 'g').toLowerCase().trim();
+  if (u === 'kg') return 'g';
+  if (u === 'l') return 'ml';
+  return u;
+}
+
+/**
+ * Busca uma Sub-receita correspondente pelo ID ou pelo nome normalizado.
+ */
+export function findMatchingSubRecipe(
+  item: { ingredientId?: string; ingredientName: string },
+  subRecipes?: SubRecipe[],
+  excludeSubRecipeId?: string
+): SubRecipe | undefined {
+  if (!subRecipes || subRecipes.length === 0) return undefined;
+  const rawName = item.ingredientName?.trim() || '';
+  const normName = rawName.toLowerCase();
+
+  // 1. Direct ID match
+  if (item.ingredientId) {
+    const byId = subRecipes.find(
+      (s) => s.id === item.ingredientId && s.id !== excludeSubRecipeId
+    );
+    if (byId) return byId;
+  }
+
+  // 2. Exact normalized name match
+  if (normName) {
+    const exact = subRecipes.find(
+      (s) =>
+        s.id !== excludeSubRecipeId &&
+        s.name.toLowerCase().trim() === normName
+    );
+    if (exact) return exact;
+  }
+
+  return undefined;
+}
+
+/**
+ * Busca um Insumo na Base de Custos dando prioridade para insumos brutos (!isSubRecipe)
+ * em buscas parciais/tokens e evitando auto-referência circular.
+ */
+export function findMatchingIngredient(
+  item: { ingredientId?: string; ingredientName: string },
+  ingredients: Ingredient[],
+  options?: { excludeSubRecipeId?: string; preferRaw?: boolean }
+): Ingredient | undefined {
+  const excludeSubId = options?.excludeSubRecipeId;
+  const preferRaw = options?.preferRaw ?? true;
+
+  const isAllowed = (i: Ingredient) =>
+    !excludeSubId || i.subRecipeId !== excludeSubId;
+
+  // 1. Direct ID match
+  if (item.ingredientId) {
+    const byId = ingredients.find(
+      (i) => i.id === item.ingredientId && isAllowed(i)
+    );
+    if (byId) return byId;
+  }
+
+  const normName = (item.ingredientName || '').trim().toLowerCase();
+  if (!normName) return undefined;
+
+  const rawPool = preferRaw
+    ? ingredients.filter((i) => !i.isSubRecipe && isAllowed(i))
+    : ingredients.filter(isAllowed);
+  const allPool = ingredients.filter(isAllowed);
+
+  // 2. Exact name match (raw first if preferRaw, then all)
+  const exactRaw = rawPool.find((i) => i.name.trim().toLowerCase() === normName);
+  if (exactRaw) return exactRaw;
+  const exactAll = allPool.find((i) => i.name.trim().toLowerCase() === normName);
+  if (exactAll) return exactAll;
+
+  // 3. Partial / substring match (raw first to prevent "Chocolate" matching "CHOCOLATE AO LEITE")
+  const partialRaw = rawPool.find((i) => {
+    const n = i.name.trim().toLowerCase();
+    return n.includes(normName) || normName.includes(n);
+  });
+  if (partialRaw) return partialRaw;
+
+  const partialAll = allPool.find((i) => {
+    const n = i.name.trim().toLowerCase();
+    return n.includes(normName) || normName.includes(n);
+  });
+  if (partialAll) return partialAll;
+
+  // 4. Token match (all words > 2 chars)
+  const tokens = normName.split(/\s+/).filter((t) => t.length > 2);
+  if (tokens.length > 0) {
+    const tokenRaw = rawPool.find((i) => {
+      const n = i.name.trim().toLowerCase();
+      return tokens.every((t) => n.includes(t));
+    });
+    if (tokenRaw) return tokenRaw;
+
+    const tokenAll = allPool.find((i) => {
+      const n = i.name.trim().toLowerCase();
+      return tokens.every((t) => n.includes(t));
+    });
+    if (tokenAll) return tokenAll;
+  }
+
+  return undefined;
+}
+
+export interface ResolvedItemCost {
+  ing?: Ingredient;
+  sub?: SubRecipe;
+  unitCost: number;
+  lossMultiplier: number;
+  matchedId?: string;
+  unit: string;
+  calculatedCost: number;
+}
+
+/**
+ * NÚCLEO DE CÁLCULO ÚNICO (Single Source of Truth):
+ * Resolve o custo por grama/ml/un de qualquer item (seja na Ficha Técnica de Produto ou em Cálculo de Receitas).
+ * REGRA IMPORTANTE: Se o item for uma Sub-Receita (ex: "CHOCOLATE AO LEITE"), o custo/unidade
+ * vem SEMPRE de `subRecipes.costPerUnit` (Cálculo de Receitas), mesmo que exista um espelho `ing_sub_*` na Base de Custos!
+ */
+export function resolveRecipeItemUnitCost(
+  item: {
+    ingredientId?: string;
+    ingredientName: string;
+    weight?: number;
+    quantity?: number;
+    unit?: string;
+    cost?: number;
+  },
+  ingredients: Ingredient[],
+  subRecipes?: SubRecipe[],
+  excludeSubRecipeId?: string
+): ResolvedItemCost {
+  const qty = item.weight ?? item.quantity ?? 0;
+
+  // 1. Check if this item directly references a Sub-Recipe (prioridade máxima)
+  let sub = findMatchingSubRecipe(item, subRecipes, excludeSubRecipeId);
+
+  // 2. Look up in Base de Custos (ingredients)
+  let ing = findMatchingIngredient(item, ingredients, {
+    excludeSubRecipeId,
+    preferRaw: true,
+  });
+
+  // If matched ingredient is a mirror of a sub-recipe (`isSubRecipe: true`), switch to live SubRecipe
+  if (!sub && ing?.isSubRecipe && subRecipes && subRecipes.length > 0) {
+    sub =
+      subRecipes.find(
+        (s) =>
+          s.id !== excludeSubRecipeId &&
+          (s.id === ing?.subRecipeId ||
+            s.name.toLowerCase().trim() === ing?.name.toLowerCase().trim())
+      ) || undefined;
+  }
+
+  let unitCost = 0;
+  let lossMultiplier = 1;
+  let matchedId = item.ingredientId;
+  let unit = item.unit || 'g';
+
+  if (sub) {
+    unitCost = sub.costPerUnit || 0;
+    lossMultiplier = 1;
+    matchedId = sub.id;
+    unit = normalizeRecipeUnit(sub.unit);
+  } else if (ing) {
+    unitCost =
+      ing.cost > 0
+        ? ing.cost
+        : ing.costPerKg
+        ? ing.unit === 'un'
+          ? ing.costPerKg
+          : ing.costPerKg / 1000
+        : 0;
+    lossMultiplier = 1 + (ing.lossFactor || 0);
+    matchedId = ing.id;
+    unit = normalizeRecipeUnit(ing.unit);
+  } else if (qty > 0 && item.cost && item.cost > 0) {
+    unitCost = item.cost / qty;
+  }
+
+  const calculatedCost = Number((unitCost * qty * lossMultiplier).toFixed(2));
+
+  return {
+    ing,
+    sub,
+    unitCost,
+    lossMultiplier,
+    matchedId,
+    unit,
+    calculatedCost,
+  };
+}
+
+/**
+ * Mantém os itens espelho (`isSubRecipe: true`, ex: `ing_sub_2`) na Base de Custos
+ * sempre 100% sincronizados com os custos reais de `Cálculo de Receitas` (`subRecipes`).
+ */
+export function syncMirrorIngredientsWithSubRecipes(
+  ingredients: Ingredient[],
+  subRecipes: SubRecipe[]
+): Ingredient[] {
+  if (!subRecipes || subRecipes.length === 0) return ingredients;
+  const subById = new Map(subRecipes.map((s) => [s.id, s]));
+  const subByName = new Map(subRecipes.map((s) => [s.name.toLowerCase().trim(), s]));
+
+  return ingredients.map((ing) => {
+    if (!ing.isSubRecipe) return ing;
+    const matchedSub =
+      (ing.subRecipeId ? subById.get(ing.subRecipeId) : undefined) ||
+      subByName.get(ing.name.toLowerCase().trim());
+
+    if (!matchedSub) return ing;
+
+    const unitCost = Number((matchedSub.costPerUnit || 0).toFixed(4));
+    const costPerKg = Number(
+      ((matchedSub.costPerUnit || 0) * (matchedSub.unit === 'un' ? 1 : 1000)).toFixed(2)
+    );
+    return {
+      ...ing,
+      cost: unitCost,
+      costPerKg,
+    };
+  });
+}
+
+/**
+ * Recalcula os totais de uma Sub-Receita (Custo Total da Batelada e Custo/Unidade pós-cocção).
+ */
+export function recalculateSubRecipeTotals(sub: SubRecipe): SubRecipe {
+  const totalCost = Number(
+    sub.items.reduce((acc, it) => acc + (it.cost || 0), 0).toFixed(2)
+  );
+  const rawSum = sub.items.reduce(
+    (acc, it) =>
+      acc +
+      (normalizeRecipeUnit(it.unit) === normalizeRecipeUnit(sub.unit)
+        ? it.quantity || 0
+        : 0),
+    0
+  );
+  const pesoBruto =
+    sub.pesoBruto !== undefined && sub.pesoBruto > 0 ? sub.pesoBruto : rawSum;
+  const perdaGrama =
+    sub.perdaGrama !== undefined
+      ? sub.perdaGrama
+      : pesoBruto > sub.rendimento
+      ? pesoBruto - sub.rendimento
+      : 0;
+  const rendimento =
+    sub.rendimento > 0 ? sub.rendimento : Math.max(1, pesoBruto - perdaGrama);
+  const perdaPercentual =
+    pesoBruto > 0 ? Number(((perdaGrama / pesoBruto) * 100).toFixed(1)) : 0;
+  const costPerUnit =
+    rendimento > 0 ? Number((totalCost / rendimento).toFixed(4)) : 0;
+
+  return {
+    ...sub,
+    pesoBruto,
+    perdaGrama,
+    perdaPercentual,
+    rendimento,
+    totalCost,
+    costPerUnit,
+  };
+}
+
+/**
+ * Quando um ou mais insumos são alterados na Base de Custos (ex: Creme de Leite),
+ * propaga o novo custo unitário para TODAS as sub-receitas que utilizam aquele insumo
+ * (e em seguida para sub-receitas dependentes).
+ */
+export function cascadeIngredientUpdateToSubRecipes(
+  subRecipes: SubRecipe[],
+  ingredients: Ingredient[],
+  updatedIngredientIds: Set<string>,
+  updatedIngredientNames: Set<string>
+): SubRecipe[] {
+  // Pass 1: update sub-recipe items referencing any updated raw ingredient
+  const pass1 = subRecipes.map((sub) => {
+    let changed = false;
+    const nextItems = sub.items.map((item) => {
+      const matchedIng = findMatchingIngredient(item, ingredients, {
+        excludeSubRecipeId: sub.id,
+        preferRaw: true,
+      });
+
+      const matchesById =
+        (item.ingredientId && updatedIngredientIds.has(item.ingredientId)) ||
+        (matchedIng && updatedIngredientIds.has(matchedIng.id));
+      const matchesByName =
+        updatedIngredientNames.has((item.ingredientName || '').toLowerCase().trim()) ||
+        (matchedIng &&
+          updatedIngredientNames.has(matchedIng.name.toLowerCase().trim()));
+
+      if (matchesById || matchesByName) {
+        const resolved = resolveRecipeItemUnitCost(
+          item,
+          ingredients,
+          subRecipes,
+          sub.id
+        );
+        changed = true;
+        return {
+          ...item,
+          ingredientId: resolved.matchedId || item.ingredientId,
+          cost: resolved.calculatedCost,
+        };
+      }
+      return item;
+    });
+
+    if (!changed) return recalculateSubRecipeTotals(sub);
+    return recalculateSubRecipeTotals({ ...sub, items: nextItems });
+  });
+
+  // Pass 2: propagate sub-recipes that depend on other sub-recipes (e.g. Palha Italiana -> Chocolate ao Leite)
+  const changedSubIds = new Set(
+    pass1
+      .filter((s, idx) => s.costPerUnit !== subRecipes[idx]?.costPerUnit)
+      .map((s) => s.id)
+  );
+  if (changedSubIds.size === 0) return pass1;
+
+  return pass1.map((sub) => {
+    let changed = false;
+    const nextItems = sub.items.map((item) => {
+      const depSub = findMatchingSubRecipe(item, pass1, sub.id);
+      if (depSub && changedSubIds.has(depSub.id)) {
+        changed = true;
+        const cost = Number((depSub.costPerUnit * (item.quantity || 0)).toFixed(2));
+        return {
+          ...item,
+          ingredientId: depSub.id,
+          cost,
+        };
+      }
+      return item;
+    });
+    if (!changed) return sub;
+    return recalculateSubRecipeTotals({ ...sub, items: nextItems });
+  });
+}
+
+/**
+ * Automatically recalculates every item's cost in a product based on the unit cost from subRecipes or ingredients.
  * Formula: item.cost = unitCost * weight * (1 + lossFactor)
  */
 export function recalculateProductItemsCost(
@@ -291,79 +644,42 @@ export function recalculateProductItemsCost(
   ingredients: Ingredient[],
   subRecipes?: SubRecipe[]
 ): Product {
-  const ingMapById = new Map(ingredients.map((i) => [i.id, i]));
-  const ingMapByName = new Map(ingredients.map((i) => [i.name.toLowerCase().trim(), i]));
-  const subRecipeMapById = subRecipes
-    ? new Map(subRecipes.map((s) => [s.id, s]))
-    : null;
-  const subRecipeMapByName = subRecipes
-    ? new Map(subRecipes.map((s) => [s.name.toLowerCase().trim(), s]))
-    : null;
-
   const nextItems = product.items.map((item) => {
-    const rawName = item.ingredientName?.trim() || '';
-    const normName = rawName.toLowerCase();
-
-    // 1. Match ingredient by id or name
-    let ing = item.ingredientId ? ingMapById.get(item.ingredientId) : undefined;
-    if (!ing && normName) {
-      ing = ingMapByName.get(normName);
-    }
-    if (!ing && normName) {
-      ing = ingredients.find((i) => {
-        const iname = i.name.toLowerCase().trim();
-        return iname === normName || iname.includes(normName) || normName.includes(iname);
-      });
-    }
-
-    // 2. Match sub-recipe by id or name
-    let sub: SubRecipe | undefined;
-    if (!ing && subRecipes && subRecipes.length > 0) {
-      if (item.ingredientId && subRecipeMapById) {
-        sub = subRecipeMapById.get(item.ingredientId);
-      }
-      if (!sub && normName && subRecipeMapByName) {
-        sub = subRecipeMapByName.get(normName);
-      }
-      if (!sub && normName) {
-        sub = subRecipes.find((s) => {
-          const sname = s.name.toLowerCase().trim();
-          return sname === normName || sname.includes(normName) || normName.includes(sname);
-        });
-      }
-    }
-
-    let unitCost = 0;
-    let lossMultiplier = 1;
-    let matchedId = item.ingredientId;
-    let unit = item.unit || 'g';
-
-    if (ing) {
-      unitCost = ing.cost;
-      lossMultiplier = 1 + (ing.lossFactor || 0);
-      matchedId = ing.id;
-      unit = ing.unit;
-    } else if (sub) {
-      unitCost = sub.costPerUnit;
-      matchedId = sub.id;
-      unit = sub.unit;
-    } else if (item.weight && item.weight > 0 && item.cost && item.cost > 0) {
-      unitCost = item.cost / item.weight;
-    }
-
-    const calculatedCost = Number((unitCost * (item.weight || 0) * lossMultiplier).toFixed(2));
-
+    const resolved = resolveRecipeItemUnitCost(item, ingredients, subRecipes);
     return {
       ...item,
-      ingredientId: matchedId || item.ingredientId,
-      unit,
-      cost: calculatedCost,
+      ingredientId: resolved.matchedId || item.ingredientId,
+      unit: resolved.unit,
+      cost: resolved.calculatedCost,
     };
   });
 
   return {
     ...product,
     items: nextItems,
+  };
+}
+
+/**
+ * Garante consistência total em uma loja:
+ * 1) Recalcula totais das sub-receitas;
+ * 2) Sincroniza os espelhos `ing_sub_*` na Base de Custos;
+ * 3) Recalcula todos os custos de itens das fichas técnicas de produtos.
+ */
+export function recalculateAllStoreData(store: StoreData): StoreData {
+  const syncedSubRecipes = (store.subRecipes || []).map(recalculateSubRecipeTotals);
+  const syncedIngredients = syncMirrorIngredientsWithSubRecipes(
+    store.ingredients || [],
+    syncedSubRecipes
+  );
+  const syncedProducts = (store.products || []).map((p) =>
+    recalculateProductItemsCost(p, syncedIngredients, syncedSubRecipes)
+  );
+  return {
+    ...store,
+    subRecipes: syncedSubRecipes,
+    ingredients: syncedIngredients,
+    products: syncedProducts,
   };
 }
 
@@ -383,26 +699,20 @@ export function loadInitialState(): AppState {
 
     stores = {};
     for (const store of INITIAL_STORES) {
-      const storeIngredients = JSON.parse(JSON.stringify(defaultData.ingredients));
-      const storeSubRecipes = JSON.parse(JSON.stringify(defaultData.subRecipes));
-      const rawProducts = JSON.parse(JSON.stringify(defaultData.products)) as Product[];
-      const computedProducts = rawProducts.map((p) =>
-        recalculateProductItemsCost(p, storeIngredients, storeSubRecipes)
-      );
-
-      stores[store.id] = {
+      const rawStore: StoreData = {
         id: store.id,
         name: store.name,
-        ingredients: storeIngredients,
-        products: computedProducts,
-        subRecipes: storeSubRecipes,
+        ingredients: JSON.parse(JSON.stringify(defaultData.ingredients)),
+        products: JSON.parse(JSON.stringify(defaultData.products)),
+        subRecipes: JSON.parse(JSON.stringify(defaultData.subRecipes)),
         markupConfig: JSON.parse(JSON.stringify(defaultData.markupConfig)),
         categories: JSON.parse(JSON.stringify(defaultData.categories)),
       };
+      stores[store.id] = recalculateAllStoreData(rawStore);
     }
     setLocal(STORAGE_KEYS.STORES_DATA, stores);
   } else {
-    // Ensure each store has default properties (e.g. cards, roundingRule, categories)
+    // Ensure each store has default properties and synced calculations
     for (const sId of Object.keys(stores)) {
       if (!stores[sId].markupConfig.cards) {
         stores[sId].markupConfig.cards = DEFAULT_MARKUP_CONFIG.cards;
@@ -411,7 +721,6 @@ export function loadInitialState(): AppState {
         stores[sId].markupConfig.roundingRule = DEFAULT_MARKUP_CONFIG.roundingRule;
       }
       if (!stores[sId].categories || stores[sId].categories.length === 0) {
-        // Collect existing classifications and categories from products
         const catSet = new Set<string>(DEFAULT_CATEGORIES);
         for (const p of stores[sId].products) {
           if (p.classification) catSet.add(p.classification);
@@ -419,11 +728,7 @@ export function loadInitialState(): AppState {
         }
         stores[sId].categories = Array.from(catSet);
       }
-      // Guarantee each store's products have their item costs automatically computed
-      const currentStore = stores[sId];
-      currentStore.products = currentStore.products.map((p) =>
-        recalculateProductItemsCost(p, currentStore.ingredients, currentStore.subRecipes)
-      );
+      stores[sId] = recalculateAllStoreData(stores[sId]);
     }
   }
 
@@ -456,7 +761,7 @@ export function loadInitialState(): AppState {
 
   return {
     currentStoreId: activeStore.id,
-    stores,
+    stores: validStores,
     ingredients: activeStore.ingredients,
     products: activeStore.products,
     subRecipes: activeStore.subRecipes,
@@ -490,6 +795,11 @@ export function saveStateToLocal(state: AppState) {
   setLocal(STORAGE_KEYS.USERS, state.users);
   setLocal(STORAGE_KEYS.CURRENT_USER, state.currentUser);
   setLocal(STORAGE_KEYS.AUDIT_LOGS, state.auditLogs);
+  try {
+    localStorage.setItem(STORAGE_KEYS.LAST_UPDATED_AT, new Date().toISOString());
+  } catch {
+    // ignore storage quota errors
+  }
 }
 
 export function replicateStoreData(
@@ -563,11 +873,25 @@ export function replicateStoreData(
 
 export async function syncStateToFirebase(state: AppState): Promise<boolean> {
   try {
+    const nowIso = new Date().toISOString();
+    const updatedStores: Record<string, StoreData> = {
+      ...state.stores,
+      [state.currentStoreId]: {
+        id: state.currentStoreId,
+        name: state.stores[state.currentStoreId]?.name || state.currentStoreId,
+        ingredients: state.ingredients,
+        products: state.products,
+        subRecipes: state.subRecipes,
+        markupConfig: state.markupConfig,
+        categories: state.categories,
+      },
+    };
+
     const backupDoc = doc(db, 'system_backups', 'latest_state');
     await setDoc(
       backupDoc,
       {
-        updatedAt: new Date().toISOString(),
+        updatedAt: nowIso,
         ingredientsCount: state.ingredients.length,
         productsCount: state.products.length,
         subRecipesCount: state.subRecipes.length,
@@ -582,13 +906,19 @@ export async function syncStateToFirebase(state: AppState): Promise<boolean> {
     await setDoc(
       masterDoc,
       {
-        updatedAt: new Date().toISOString(),
+        updatedAt: nowIso,
         currentStoreId: state.currentStoreId,
-        stores: state.stores,
+        stores: updatedStores,
         users: state.users,
       },
       { merge: true }
     );
+
+    try {
+      localStorage.setItem(STORAGE_KEYS.LAST_UPDATED_AT, nowIso);
+    } catch {
+      // ignore storage quota errors
+    }
 
     return true;
   } catch (error) {
@@ -597,17 +927,25 @@ export async function syncStateToFirebase(state: AppState): Promise<boolean> {
   }
 }
 
-export async function loadStateFromFirebase(): Promise<Partial<AppState> | null> {
+export async function loadStateFromFirebase(): Promise<
+  (Partial<AppState> & { updatedAt?: string }) | null
+> {
   try {
     const masterDoc = doc(db, 'system_state', 'master_store_data');
     const snap = await getDocFromServer(masterDoc);
     if (snap.exists()) {
       const data = snap.data();
       if (data && data.stores && Object.keys(data.stores).length > 0) {
+        // Recalculate every hydrated store so mirror ingredients & product costs stay aligned
+        const hydratedStores: Record<string, StoreData> = {};
+        for (const sId of Object.keys(data.stores)) {
+          hydratedStores[sId] = recalculateAllStoreData(data.stores[sId]);
+        }
         return {
-          stores: data.stores,
+          stores: hydratedStores,
           currentStoreId: data.currentStoreId || 'americas',
           users: data.users || undefined,
+          updatedAt: data.updatedAt || undefined,
         };
       }
     }
@@ -640,13 +978,6 @@ export function calculateProductPricing(
   // Normalize target channel: 'store' and 'loja' are equivalent (Loja Padrão)
   const normChannel = channel === 'store' ? 'loja' : channel;
 
-  // Build lookup maps by ID and normalized Name
-  const ingMapById = new Map(ingredients.map((i) => [i.id, i]));
-  const ingMapByName = new Map(ingredients.map((i) => [i.name.toLowerCase().trim(), i]));
-  const subRecipeMap = subRecipes
-    ? new Map(subRecipes.map((s) => [s.name.toLowerCase().trim(), s]))
-    : null;
-
   let custoInsumos = 0;
   for (const item of product.items) {
     // Channel / Ficha scoping:
@@ -657,24 +988,8 @@ export function calculateProductPricing(
       }
     }
 
-    let ing = item.ingredientId ? ingMapById.get(item.ingredientId) : undefined;
-    if (!ing) {
-      ing = ingMapByName.get(item.ingredientName.toLowerCase().trim());
-    }
-
-    if (ing) {
-      const unitCost = ing.cost;
-      const weight = item.weight || 1;
-      const lossMultiplier = 1 + (ing.lossFactor || 0);
-      custoInsumos += unitCost * weight * lossMultiplier;
-    } else if (subRecipeMap && subRecipeMap.has(item.ingredientName.toLowerCase().trim())) {
-      const sub = subRecipeMap.get(item.ingredientName.toLowerCase().trim())!;
-      const unitCost = sub.costPerUnit;
-      const weight = item.weight || 1;
-      custoInsumos += unitCost * weight;
-    } else {
-      custoInsumos += item.cost || 0;
-    }
+    const resolved = resolveRecipeItemUnitCost(item, ingredients, subRecipes);
+    custoInsumos += resolved.calculatedCost;
   }
 
   // Kit viagem ou embalagem salao

@@ -1,6 +1,13 @@
 import React, { useState, useMemo } from 'react';
 import { Product, Ingredient, RecipeItem, SubRecipe } from '../data/initialData';
-import { MarkupConfig, calculateProductPricing, DEFAULT_CATEGORIES } from '../services/storage';
+import {
+  MarkupConfig,
+  calculateProductPricing,
+  DEFAULT_CATEGORIES,
+  resolveRecipeItemUnitCost,
+  recalculateProductItemsCost,
+  normalizeRecipeUnit,
+} from '../services/storage';
 import { ConfirmModal } from './ConfirmModal';
 import {
   BookOpen,
@@ -131,83 +138,17 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
     });
   }, [products, activeFichaTab, searchTerm, selectedClassification]);
 
-  // Ingredient & SubRecipe maps for instant lookup by ID and normalized Name
-  const ingMapById = useMemo(() => new Map(ingredients.map((i) => [i.id, i])), [ingredients]);
-  const ingMapByName = useMemo(
-    () => new Map(ingredients.map((i) => [i.name.toLowerCase().trim(), i])),
-    [ingredients]
-  );
-  const subRecipeMapById = useMemo(
-    () => new Map((subRecipes || []).map((s) => [s.id, s])),
-    [subRecipes]
-  );
-  const subRecipeMapByName = useMemo(
-    () => new Map((subRecipes || []).map((s) => [s.name.toLowerCase().trim(), s])),
-    [subRecipes]
-  );
-
-  // Robust helper to resolve unit cost, loss factor and calculate item cost
+  // Helper unificado: usa sempre o núcleo único de cálculo (Sub-receitas > Base de Custos)
   const resolveItemData = (item: RecipeItem) => {
-    const rawName = item.ingredientName?.trim() || '';
-    const normName = rawName.toLowerCase();
-
-    // 1. Look up in ingredients by ID
-    let ing = item.ingredientId ? ingMapById.get(item.ingredientId) : undefined;
-    // 2. Look up in ingredients by exact Name
-    if (!ing && normName) {
-      ing = ingMapByName.get(normName);
-    }
-    // 3. Look up in ingredients by partial/contains match
-    if (!ing && normName) {
-      ing = ingredients.find((i) => {
-        const n = i.name.toLowerCase().trim();
-        return n === normName || n.includes(normName) || normName.includes(n);
-      });
-    }
-
-    // 4. Look up in subRecipes
-    let sub: SubRecipe | undefined;
-    if (!ing && subRecipes && subRecipes.length > 0) {
-      if (item.ingredientId) sub = subRecipeMapById.get(item.ingredientId);
-      if (!sub && normName) sub = subRecipeMapByName.get(normName);
-      if (!sub && normName) {
-        sub = subRecipes.find((s) => {
-          const n = s.name.toLowerCase().trim();
-          return n === normName || n.includes(normName) || normName.includes(n);
-        });
-      }
-    }
-
-    let unitCost = 0;
-    let lossMultiplier = 1;
-    let matchedId = item.ingredientId;
-    let unit = item.unit || 'g';
-
-    if (ing) {
-      unitCost = ing.cost;
-      lossMultiplier = 1 + (ing.lossFactor || 0);
-      matchedId = ing.id;
-      unit = ing.unit;
-    } else if (sub) {
-      unitCost = sub.costPerUnit;
-      matchedId = sub.id;
-      unit = sub.unit;
-    } else if (item.weight && item.weight > 0 && item.cost && item.cost > 0) {
-      unitCost = item.cost / item.weight;
-    }
-
-    const calculatedTotalCost = Number(
-      (unitCost * (item.weight || 0) * lossMultiplier).toFixed(2)
-    );
-
+    const resolved = resolveRecipeItemUnitCost(item, ingredients, subRecipes);
     return {
-      ing,
-      sub,
-      unitCost,
-      lossMultiplier,
-      matchedId,
-      unit,
-      calculatedTotalCost,
+      ing: resolved.ing,
+      sub: resolved.sub,
+      unitCost: resolved.unitCost,
+      lossMultiplier: resolved.lossMultiplier,
+      matchedId: resolved.matchedId,
+      unit: resolved.unit,
+      calculatedTotalCost: resolved.calculatedCost,
     };
   };
 
@@ -429,36 +370,48 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
     });
   };
 
-  // Submit selected existing item into recipe with confirmation
+  // Submit selected existing item into recipe with live unit resolution
   const handleAddExistingItem = (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedProduct || !selectedItemId) return;
 
     let itemName = '';
     let itemUnit = 'g';
-    let unitCost = 0;
+    let resolvedId = selectedItemId;
 
     if (selectedSourceType === 'ingredient') {
       const ing = ingredients.find((i) => i.id === selectedItemId);
       if (!ing) return;
       itemName = ing.name;
-      itemUnit = ing.unit;
-      unitCost = ing.cost;
+      itemUnit = normalizeRecipeUnit(ing.unit);
+      if (ing.isSubRecipe && ing.subRecipeId) {
+        resolvedId = ing.subRecipeId;
+      }
     } else {
       const sub = subRecipes.find((s) => s.id === selectedItemId);
       if (!sub) return;
       itemName = sub.name;
-      itemUnit = sub.unit;
-      unitCost = sub.costPerUnit;
+      itemUnit = normalizeRecipeUnit(sub.unit);
+      resolvedId = sub.id;
     }
 
-    const cost = Number((unitCost * selectedWeight).toFixed(4));
+    const resolved = resolveRecipeItemUnitCost(
+      {
+        ingredientId: resolvedId,
+        ingredientName: itemName,
+        weight: selectedWeight,
+        unit: itemUnit,
+      },
+      ingredients,
+      subRecipes
+    );
+
     const newItem: RecipeItem = {
-      ingredientId: selectedItemId,
+      ingredientId: resolved.matchedId || resolvedId,
       ingredientName: itemName,
       weight: selectedWeight,
-      unit: itemUnit,
-      cost,
+      unit: resolved.unit || itemUnit,
+      cost: resolved.calculatedCost,
       channel: selectedItemChannel,
     };
 
@@ -663,8 +616,11 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
                     <tr
                       key={p.id}
                       onClick={() => {
-                        setSelectedProduct(p);
+                        setSelectedProduct(
+                          recalculateProductItemsCost(p, ingredients, subRecipes)
+                        );
                         setIsEditingRecipeName(false);
+                        setHasUnsavedRecipeChanges(false);
                       }}
                       className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition cursor-pointer group"
                     >
@@ -1101,7 +1057,7 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
                               </td>
 
                               <td className="py-2.5 px-3 text-right font-mono text-slate-500">
-                                R$ {unitCost.toFixed(4)}
+                                R$ {unitCost.toFixed(4)}/{resolved.unit}
                               </td>
 
                               <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-900 dark:text-slate-100">
@@ -1216,7 +1172,12 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
                         confirmLabel: 'Salvar e Concluir',
                         cancelLabel: 'Descartar e Sair',
                         onConfirm: () => {
-                          onUpdateProduct(selectedProduct);
+                          const refreshed = recalculateProductItemsCost(
+                            selectedProduct,
+                            ingredients,
+                            subRecipes
+                          );
+                          onUpdateProduct(refreshed);
                           setHasUnsavedRecipeChanges(false);
                           setSelectedProduct(null);
                           setGenericConfirm(null);

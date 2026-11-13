@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   AppState,
   loadInitialState,
@@ -6,6 +6,11 @@ import {
   syncStateToFirebase,
   loadStateFromFirebase,
   recalculateProductItemsCost,
+  recalculateSubRecipeTotals,
+  cascadeIngredientUpdateToSubRecipes,
+  syncMirrorIngredientsWithSubRecipes,
+  recalculateAllStoreData,
+  findMatchingSubRecipe,
   replicateStoreData,
   MarkupConfig,
   STORAGE_KEYS,
@@ -53,6 +58,8 @@ export default function App() {
     execute: () => void;
   } | null>(null);
 
+  const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   // Theme & Network Listeners
   useEffect(() => {
     if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
@@ -65,38 +72,62 @@ export default function App() {
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
 
-    // Hydrate remote state from Firestore if available across domains
+    // Hydrate remote state from Firestore with timestamp comparison across domains
     let isMounted = true;
     loadStateFromFirebase().then((remote) => {
-      if (isMounted && remote && remote.stores) {
-        updateStateAndPersist((prev) => {
-          const activeStore =
-            remote.stores![prev.currentStoreId] ||
-            remote.stores![Object.keys(remote.stores!)[0]];
-          if (!activeStore) return prev;
-          return {
-            ...prev,
-            stores: remote.stores!,
-            currentStoreId: activeStore.id,
-            ingredients: activeStore.ingredients,
-            products: activeStore.products,
-            subRecipes: activeStore.subRecipes,
-            markupConfig: activeStore.markupConfig,
-            categories:
-              activeStore.categories && activeStore.categories.length > 0
-                ? activeStore.categories
-                : prev.categories,
-            users:
-              remote.users && remote.users.length > 0
-                ? remote.users
-                : prev.users,
-          };
-        });
+      if (!isMounted) return;
+      const localUpdatedStr = localStorage.getItem(STORAGE_KEYS.LAST_UPDATED_AT);
+      const localTs = localUpdatedStr ? Date.parse(localUpdatedStr) : 0;
+      const remoteTs = remote?.updatedAt ? Date.parse(remote.updatedAt) : 0;
+
+      if (remote && remote.stores) {
+        if (!localUpdatedStr || isNaN(localTs) || (remoteTs && remoteTs >= localTs)) {
+          updateStateAndPersist(
+            (prev) => {
+              const activeStore =
+                remote.stores![prev.currentStoreId] ||
+                remote.stores![Object.keys(remote.stores!)[0]];
+              if (!activeStore) return prev;
+              return {
+                ...prev,
+                stores: remote.stores!,
+                currentStoreId: activeStore.id,
+                ingredients: activeStore.ingredients,
+                products: activeStore.products,
+                subRecipes: activeStore.subRecipes,
+                markupConfig: activeStore.markupConfig,
+                categories:
+                  activeStore.categories && activeStore.categories.length > 0
+                    ? activeStore.categories
+                    : prev.categories,
+                users:
+                  remote.users && remote.users.length > 0
+                    ? remote.users
+                    : prev.users,
+              };
+            },
+            { skipRemoteSync: true }
+          );
+          if (remote.updatedAt) {
+            try {
+              localStorage.setItem(STORAGE_KEYS.LAST_UPDATED_AT, remote.updatedAt);
+            } catch {
+              // ignore quota errors
+            }
+          }
+        } else if (typeof navigator === 'undefined' || navigator.onLine) {
+          // Local edits are fresher than Firestore: push local state up
+          setAppState((curr) => {
+            syncStateToFirebase(curr);
+            return curr;
+          });
+        }
       }
     });
 
     return () => {
       isMounted = false;
+      if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
@@ -124,10 +155,22 @@ export default function App() {
     }
   };
 
-  const updateStateAndPersist = (updater: (prev: AppState) => AppState) => {
+  const updateStateAndPersist = (
+    updater: (prev: AppState) => AppState,
+    options?: { skipRemoteSync?: boolean }
+  ) => {
     setAppState((prev) => {
       const next = updater(prev);
       saveStateToLocal(next);
+      if (
+        !options?.skipRemoteSync &&
+        (typeof navigator === 'undefined' || navigator.onLine)
+      ) {
+        if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+        syncTimerRef.current = setTimeout(() => {
+          syncStateToFirebase(next);
+        }, 1200);
+      }
       return next;
     });
   };
@@ -467,10 +510,85 @@ export default function App() {
 
   // Sub-recipes (Cálculo de Receitas) management
   const handleUpdateSubRecipe = (updated: SubRecipe) => {
-    with2FA(`Atualizar receita/recheio "${updated.name}"`, () => {
+    const normalizedSub = recalculateSubRecipeTotals(updated);
+    with2FA(`Atualizar receita/recheio "${normalizedSub.name}"`, () => {
       updateStateAndPersist((s) => {
-        const nextSubRecipes = s.subRecipes.map((sr) => (sr.id === updated.id ? updated : sr));
+        const pass1 = s.subRecipes.map((sr) =>
+          sr.id === normalizedSub.id ? normalizedSub : sr
+        );
+        // Propagate to any 2nd-level sub-recipes that use this sub-recipe (e.g. Palha Italiana -> Chocolate ao Leite)
+        const nextSubRecipes = pass1.map((sr) => {
+          if (sr.id === normalizedSub.id) return sr;
+          let changed = false;
+          const nextItems = sr.items.map((it) => {
+            const dep = findMatchingSubRecipe(it, pass1, sr.id);
+            if (dep && dep.id === normalizedSub.id) {
+              changed = true;
+              return {
+                ...it,
+                ingredientId: dep.id,
+                cost: Number((dep.costPerUnit * (it.quantity || 0)).toFixed(2)),
+              };
+            }
+            return it;
+          });
+          return changed ? recalculateSubRecipeTotals({ ...sr, items: nextItems }) : sr;
+        });
+
+        // Keep mirror ing_sub_* entries in Base de Custos synchronized
+        const nextIngredients = syncMirrorIngredientsWithSubRecipes(
+          s.ingredients,
+          nextSubRecipes
+        );
+
         // Automatically propagate subrecipe cost change to all products!
+        const nextProducts = s.products.map((p) =>
+          recalculateProductItemsCost(p, nextIngredients, nextSubRecipes)
+        );
+        return {
+          ...s,
+          subRecipes: nextSubRecipes,
+          ingredients: nextIngredients,
+          products: nextProducts,
+        };
+      });
+      addAuditEntry(
+        'FICHA_EDITADA',
+        'Receita Base',
+        normalizedSub.name,
+        `Custo ajustado para R$ ${normalizedSub.costPerUnit.toFixed(4)}/${normalizedSub.unit} e propagado para as fichas`
+      );
+      showToast(`Receita "${normalizedSub.name}" atualizada e fichas técnicas sincronizadas.`);
+    });
+  };
+
+  const handleAddSubRecipe = (newSub: SubRecipe) => {
+    const normalized = recalculateSubRecipeTotals(newSub);
+    updateStateAndPersist((s) => {
+      const nextSubRecipes = [normalized, ...s.subRecipes];
+      const nextIngredients = syncMirrorIngredientsWithSubRecipes(
+        s.ingredients,
+        nextSubRecipes
+      );
+      const nextProducts = s.products.map((p) =>
+        recalculateProductItemsCost(p, nextIngredients, nextSubRecipes)
+      );
+      return {
+        ...s,
+        subRecipes: nextSubRecipes,
+        ingredients: nextIngredients,
+        products: nextProducts,
+      };
+    });
+    addAuditEntry('FICHA_CRIADA', 'Receita Base', normalized.name, 'Nova sub-receita cadastrada');
+    showToast(`Receita "${normalized.name}" cadastrada.`);
+  };
+
+  const handleDeleteSubRecipe = (id: string) => {
+    const target = appState.subRecipes.find((s) => s.id === id);
+    with2FA(`Excluir a receita/base "${target?.name || id}"`, () => {
+      updateStateAndPersist((s) => {
+        const nextSubRecipes = s.subRecipes.filter((sr) => sr.id !== id);
         const nextProducts = s.products.map((p) =>
           recalculateProductItemsCost(p, s.ingredients, nextSubRecipes)
         );
@@ -480,32 +598,6 @@ export default function App() {
           products: nextProducts,
         };
       });
-      addAuditEntry(
-        'FICHA_EDITADA',
-        'Receita Base',
-        updated.name,
-        `Custo ajustado para R$ ${updated.costPerUnit.toFixed(4)}/${updated.unit} e propagado para as fichas`
-      );
-      showToast(`Receita "${updated.name}" atualizada e fichas técnicas sincronizadas.`);
-    });
-  };
-
-  const handleAddSubRecipe = (newSub: SubRecipe) => {
-    updateStateAndPersist((s) => ({
-      ...s,
-      subRecipes: [newSub, ...s.subRecipes],
-    }));
-    addAuditEntry('FICHA_CRIADA', 'Receita Base', newSub.name, 'Nova sub-receita cadastrada');
-    showToast(`Receita "${newSub.name}" cadastrada.`);
-  };
-
-  const handleDeleteSubRecipe = (id: string) => {
-    const target = appState.subRecipes.find((s) => s.id === id);
-    with2FA(`Excluir a receita/base "${target?.name || id}"`, () => {
-      updateStateAndPersist((s) => ({
-        ...s,
-        subRecipes: s.subRecipes.filter((sr) => sr.id !== id),
-      }));
       addAuditEntry('FICHA_EDITADA', 'Receita Base', target?.name || id, 'Receita removida');
       showToast('Receita removida.');
     });
@@ -515,16 +607,38 @@ export default function App() {
   const handleUpdateIngredient = (id: string, updates: Partial<Ingredient>) => {
     const target = appState.ingredients.find((i) => i.id === id);
     updateStateAndPersist((s) => {
-      const nextIngredients = s.ingredients.map((i) =>
+      const rawUpdatedIngredients = s.ingredients.map((i) =>
         i.id === id ? { ...i, ...updates } : i
       );
-      // Automatically propagate ingredient cost changes to all products!
-      const nextProducts = s.products.map((p) =>
-        recalculateProductItemsCost(p, nextIngredients, s.subRecipes)
+
+      const updatedIds = new Set<string>([id]);
+      const updatedNames = new Set<string>();
+      if (target?.name) updatedNames.add(target.name.toLowerCase().trim());
+      if (updates.name) updatedNames.add(updates.name.toLowerCase().trim());
+
+      // Cascade 1: Base de Custos -> Cálculo de Receitas (sub-receitas + dependentes)
+      const nextSubRecipes = cascadeIngredientUpdateToSubRecipes(
+        s.subRecipes,
+        rawUpdatedIngredients,
+        updatedIds,
+        updatedNames
       );
+
+      // Cascade 2: Atualiza espelhos ing_sub_* na Base de Custos
+      const syncedIngredients = syncMirrorIngredientsWithSubRecipes(
+        rawUpdatedIngredients,
+        nextSubRecipes
+      );
+
+      // Cascade 3: Recalcula todas as Fichas Técnicas de Produtos
+      const nextProducts = s.products.map((p) =>
+        recalculateProductItemsCost(p, syncedIngredients, nextSubRecipes)
+      );
+
       return {
         ...s,
-        ingredients: nextIngredients,
+        ingredients: syncedIngredients,
+        subRecipes: nextSubRecipes,
         products: nextProducts,
       };
     });
@@ -532,9 +646,9 @@ export default function App() {
       'CUSTO_ALTERADO',
       'Ingrediente',
       target?.name || id,
-      `De R$ ${target?.cost.toFixed(4)} para R$ ${(updates.cost ?? target?.cost ?? 0).toFixed(4)} e recalculado nas fichas`
+      `De R$ ${target?.cost.toFixed(4)} para R$ ${(updates.cost ?? target?.cost ?? 0).toFixed(4)} e recalculado em sub-receitas e fichas`
     );
-    showToast(`Insumo "${target?.name}" atualizado e fichas técnicas recalculadas!`);
+    showToast(`Insumo "${target?.name}" atualizado e todas as receitas/fichas recalculadas!`);
   };
 
   const handleAddIngredient = (newIng: Omit<Ingredient, 'id'>) => {
@@ -542,10 +656,28 @@ export default function App() {
       ...newIng,
       id: `ing_user_${Date.now()}`,
     };
-    updateStateAndPersist((s) => ({
-      ...s,
-      ingredients: [...s.ingredients, created],
-    }));
+    updateStateAndPersist((s) => {
+      const nextIngredients = [...s.ingredients, created];
+      const nextSubRecipes = cascadeIngredientUpdateToSubRecipes(
+        s.subRecipes,
+        nextIngredients,
+        new Set([created.id]),
+        new Set([created.name.toLowerCase().trim()])
+      );
+      const syncedIngredients = syncMirrorIngredientsWithSubRecipes(
+        nextIngredients,
+        nextSubRecipes
+      );
+      const nextProducts = s.products.map((p) =>
+        recalculateProductItemsCost(p, syncedIngredients, nextSubRecipes)
+      );
+      return {
+        ...s,
+        ingredients: syncedIngredients,
+        subRecipes: nextSubRecipes,
+        products: nextProducts,
+      };
+    });
     addAuditEntry('CUSTO_ALTERADO', 'Ingrediente', created.name, 'Novo insumo cadastrado');
     showToast(`Insumo "${created.name}" cadastrado.`);
   };
@@ -563,27 +695,62 @@ export default function App() {
   const handleBatchUpdateCost = (category: string, percentage: number) => {
     with2FA(`Reajuste de custos em lote de ${percentage}%`, () => {
       const multiplier = 1 + percentage / 100;
-      updateStateAndPersist((s) => ({
-        ...s,
-        ingredients: s.ingredients.map((ing) => {
-          if (category === 'all' || ing.category === category) {
+      updateStateAndPersist((s) => {
+        const updatedIds = new Set<string>();
+        const updatedNames = new Set<string>();
+
+        const nextIngredients = s.ingredients.map((ing) => {
+          if (!ing.isSubRecipe && (category === 'all' || ing.category === category)) {
+            updatedIds.add(ing.id);
+            updatedNames.add(ing.name.toLowerCase().trim());
             return {
               ...ing,
               cost: Number((ing.cost * multiplier).toFixed(4)),
-              costPerKg: ing.costPerKg ? Number((ing.costPerKg * multiplier).toFixed(2)) : Number((ing.cost * (ing.unit === 'g' || ing.unit === 'ml' ? 1000 : 1) * multiplier).toFixed(2)),
-              packageCost: ing.packageCost ? Number((ing.packageCost * multiplier).toFixed(2)) : undefined,
+              costPerKg: ing.costPerKg
+                ? Number((ing.costPerKg * multiplier).toFixed(2))
+                : Number(
+                    (
+                      ing.cost *
+                      (ing.unit === 'g' || ing.unit === 'ml' ? 1000 : 1) *
+                      multiplier
+                    ).toFixed(2)
+                  ),
+              packageCost: ing.packageCost
+                ? Number((ing.packageCost * multiplier).toFixed(2))
+                : undefined,
             };
           }
           return ing;
-        }),
-      }));
+        });
+
+        const nextSubRecipes = cascadeIngredientUpdateToSubRecipes(
+          s.subRecipes,
+          nextIngredients,
+          updatedIds,
+          updatedNames
+        );
+        const syncedIngredients = syncMirrorIngredientsWithSubRecipes(
+          nextIngredients,
+          nextSubRecipes
+        );
+        const nextProducts = s.products.map((p) =>
+          recalculateProductItemsCost(p, syncedIngredients, nextSubRecipes)
+        );
+
+        return {
+          ...s,
+          ingredients: syncedIngredients,
+          subRecipes: nextSubRecipes,
+          products: nextProducts,
+        };
+      });
       addAuditEntry(
         'REAJUSTE_LOTE',
         'Ingrediente',
         category === 'all' ? 'Todos os Insumos' : category,
-        `Reajuste de ${percentage > 0 ? '+' : ''}${percentage}% aplicado`
+        `Reajuste de ${percentage > 0 ? '+' : ''}${percentage}% aplicado e propagado`
       );
-      showToast(`Reajuste de ${percentage}% aplicado aos custos com sucesso.`);
+      showToast(`Reajuste de ${percentage}% aplicado e propagado para receitas e fichas.`);
     });
   };
 
@@ -641,12 +808,22 @@ export default function App() {
   const handleImportSpreadsheet = (newProds: Product[], newIngs: Ingredient[]) => {
     updateStateAndPersist((s) => {
       const mergedIngs = [...s.ingredients];
+      const updatedIds = new Set<string>();
+      const updatedNames = new Set<string>();
+
       newIngs.forEach((n) => {
         const idx = mergedIngs.findIndex(
           (m) => m.name.toLowerCase() === n.name.toLowerCase() || m.id === n.id
         );
-        if (idx >= 0) mergedIngs[idx] = { ...mergedIngs[idx], ...n };
-        else mergedIngs.push(n);
+        if (idx >= 0) {
+          mergedIngs[idx] = { ...mergedIngs[idx], ...n };
+          updatedIds.add(mergedIngs[idx].id);
+          updatedNames.add(mergedIngs[idx].name.toLowerCase().trim());
+        } else {
+          mergedIngs.push(n);
+          updatedIds.add(n.id);
+          updatedNames.add(n.name.toLowerCase().trim());
+        }
       });
 
       const mergedProds = [...s.products];
@@ -658,10 +835,27 @@ export default function App() {
         else mergedProds.push(n);
       });
 
-      return {
-        ...s,
+      const nextSubRecipes = cascadeIngredientUpdateToSubRecipes(
+        s.subRecipes,
+        mergedIngs,
+        updatedIds,
+        updatedNames
+      );
+      const syncedStore = recalculateAllStoreData({
+        id: s.currentStoreId,
+        name: s.stores[s.currentStoreId]?.name || s.currentStoreId,
         ingredients: mergedIngs,
         products: mergedProds,
+        subRecipes: nextSubRecipes,
+        markupConfig: s.markupConfig,
+        categories: s.categories,
+      });
+
+      return {
+        ...s,
+        ingredients: syncedStore.ingredients,
+        subRecipes: syncedStore.subRecipes,
+        products: syncedStore.products,
       };
     });
     showToast('Planilha importada e sincronizada com sucesso!');
