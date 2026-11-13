@@ -805,7 +805,7 @@ export function saveStateToLocal(state: AppState) {
 export function replicateStoreData(
   state: AppState,
   sourceStoreId: string,
-  targetStoreId: string,
+  targetStoreIds: string | string[],
   modules: {
     products: boolean;
     ingredients: boolean;
@@ -815,8 +815,10 @@ export function replicateStoreData(
   }
 ): AppState {
   const sourceStore = state.stores[sourceStoreId];
-  const targetStore = state.stores[targetStoreId];
-  if (!sourceStore || !targetStore) return state;
+  const targets = (Array.isArray(targetStoreIds) ? targetStoreIds : [targetStoreIds]).filter(
+    (id) => id && id !== sourceStoreId && !!state.stores[id]
+  );
+  if (!sourceStore || targets.length === 0) return state;
 
   // Make sure source store data includes active state if source is currentStoreId
   const effectiveSource = sourceStoreId === state.currentStoreId
@@ -830,19 +832,29 @@ export function replicateStoreData(
       }
     : sourceStore;
 
-  const updatedTargetStore: StoreData = {
-    ...targetStore,
-    products: modules.products ? JSON.parse(JSON.stringify(effectiveSource.products)) : targetStore.products,
-    ingredients: modules.ingredients ? JSON.parse(JSON.stringify(effectiveSource.ingredients)) : targetStore.ingredients,
-    subRecipes: modules.subRecipes ? JSON.parse(JSON.stringify(effectiveSource.subRecipes)) : targetStore.subRecipes,
-    markupConfig: modules.markupConfig ? JSON.parse(JSON.stringify(effectiveSource.markupConfig)) : targetStore.markupConfig,
-    categories: modules.categories ? JSON.parse(JSON.stringify(effectiveSource.categories || [])) : targetStore.categories,
+  const updatedStores: Record<string, StoreData> = {
+    ...state.stores,
+    [sourceStoreId]: effectiveSource,
   };
 
-  const updatedStores = {
-    ...state.stores,
-    [targetStoreId]: updatedTargetStore,
-  };
+  const targetNames: string[] = [];
+
+  for (const tId of targets) {
+    const targetStore = state.stores[tId];
+    if (!targetStore) continue;
+    targetNames.push(targetStore.name);
+
+    const rawTarget: StoreData = {
+      ...targetStore,
+      products: modules.products ? JSON.parse(JSON.stringify(effectiveSource.products)) : targetStore.products,
+      ingredients: modules.ingredients ? JSON.parse(JSON.stringify(effectiveSource.ingredients)) : targetStore.ingredients,
+      subRecipes: modules.subRecipes ? JSON.parse(JSON.stringify(effectiveSource.subRecipes)) : targetStore.subRecipes,
+      markupConfig: modules.markupConfig ? JSON.parse(JSON.stringify(effectiveSource.markupConfig)) : targetStore.markupConfig,
+      categories: modules.categories ? JSON.parse(JSON.stringify(effectiveSource.categories || [])) : targetStore.categories,
+    };
+
+    updatedStores[tId] = recalculateAllStoreData(rawTarget);
+  }
 
   const modulesList: string[] = [];
   if (modules.products) modulesList.push('Fichas Técnicas & Produtos');
@@ -857,8 +869,8 @@ export function replicateStoreData(
     userEmail: state.currentUser?.email || 'admin@crepelocks.com.br',
     action: 'REPLICAÇÃO_LOJA',
     entityType: 'Loja',
-    entityName: `${effectiveSource.name} ➔ ${targetStore.name}`,
-    details: `Dados replicados: ${modulesList.join(', ')}`,
+    entityName: `${effectiveSource.name} ➔ ${targetNames.join(', ')}`,
+    details: `Dados replicados para ${targetNames.length} loja(s): ${modulesList.join(', ')}`,
   };
 
   const nextState: AppState = {

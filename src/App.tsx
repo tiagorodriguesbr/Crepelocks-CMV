@@ -284,7 +284,7 @@ export default function App() {
   };
 
   const handleReplicateStore = (
-    targetStoreId: string,
+    targetStoreIds: string[],
     modules: {
       products: boolean;
       ingredients: boolean;
@@ -293,11 +293,21 @@ export default function App() {
       categories: boolean;
     }
   ) => {
-    const targetName = appState.stores[targetStoreId]?.name || targetStoreId;
-    with2FA(`Replicar dados para ${targetName}`, () => {
-      const next = replicateStoreData(appState, appState.currentStoreId, targetStoreId, modules);
-      setAppState(next);
-      showToast(`Dados replicados com sucesso para ${targetName}!`);
+    const validIds = targetStoreIds.filter(
+      (id) => id !== appState.currentStoreId && !!appState.stores[id]
+    );
+    if (validIds.length === 0) return;
+
+    const targetNames = validIds.map((id) => appState.stores[id]?.name || id).join(', ');
+    with2FA(`Replicar dados para ${targetNames}`, () => {
+      updateStateAndPersist((s) =>
+        replicateStoreData(s, s.currentStoreId, validIds, modules)
+      );
+      showToast(
+        validIds.length === 1
+          ? `Dados replicados com sucesso para ${targetNames}!`
+          : `Dados replicados com sucesso para ${validIds.length} lojas (${targetNames})!`
+      );
     });
   };
 

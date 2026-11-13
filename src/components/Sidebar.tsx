@@ -68,6 +68,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [isAddingStoreModal, setIsAddingStoreModal] = useState(false);
   const [newStoreInput, setNewStoreInput] = useState('');
   const [confirmStoreName, setConfirmStoreName] = useState<string | null>(null);
+  const [pendingSwitchStoreId, setPendingSwitchStoreId] = useState<string | null>(null);
 
   const isMaster = currentUser?.role === 'admin_master';
   const isAdmin = currentUser?.role === 'admin';
@@ -246,7 +247,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 ) : (
                   <select
                     value={currentStoreId}
-                    onChange={(e) => onSelectStore(e.target.value)}
+                    onChange={(e) => {
+                      const nextStoreId = e.target.value;
+                      if (nextStoreId && nextStoreId !== currentStoreId) {
+                        setPendingSwitchStoreId(nextStoreId);
+                      }
+                    }}
                     className="w-full px-2 py-1.5 text-xs font-bold bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-amber-500 cursor-pointer"
                   >
                     {userAllowedStores.map((s) => (
@@ -499,6 +505,32 @@ export const Sidebar: React.FC<SidebarProps> = ({
           }
         }}
         onCancel={() => setConfirmStoreName(null)}
+      />
+
+      {/* Confirm Modal for Store Switching */}
+      <ConfirmModal
+        isOpen={!!pendingSwitchStoreId}
+        title="Trocar de Loja Ativa"
+        message={(() => {
+          const currentName =
+            stores.find((s) => s.id === currentStoreId)?.name || currentStoreId;
+          const nextName =
+            stores.find((s) => s.id === pendingSwitchStoreId)?.name ||
+            pendingSwitchStoreId ||
+            '';
+          return `Deseja realmente mudar a loja em edição de "${currentName}" para "${nextName}"?\nTodas as telas passarão a exibir e editar os dados da unidade "${nextName}".`;
+        })()}
+        confirmLabel="Sim, Trocar de Loja"
+        cancelLabel="Permanecer na Atual"
+        variant="warning"
+        onConfirm={() => {
+          if (pendingSwitchStoreId) {
+            onSelectStore(pendingSwitchStoreId);
+            setPendingSwitchStoreId(null);
+            setIsMobileOpen(false);
+          }
+        }}
+        onCancel={() => setPendingSwitchStoreId(null)}
       />
     </>
   );
