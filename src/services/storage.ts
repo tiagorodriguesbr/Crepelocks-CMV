@@ -559,9 +559,96 @@ export function recalculateSubRecipeTotals(sub: SubRecipe): SubRecipe {
 }
 
 /**
+ * Propaga alterações de sub-receitas por TODOS os níveis encadeados de dependência
+ * (Nível 1 -> Nível 2 -> Nível 3 -> ...) com proteção anti-ciclo (máx. N passadas).
+ */
+export function propagateSubRecipeDependencies(
+  subRecipes: SubRecipe[],
+  initialChangedIds?: Set<string>
+): SubRecipe[] {
+  if (!subRecipes || subRecipes.length === 0) return [];
+  let current = subRecipes.map(recalculateSubRecipeTotals);
+  const maxPasses = Math.max(1, current.length);
+  let activeChangedIds = initialChangedIds ? new Set(initialChangedIds) : null;
+
+  for (let pass = 0; pass < maxPasses; pass++) {
+    if (activeChangedIds && activeChangedIds.size === 0) break;
+
+    const nextChangedIds = new Set<string>();
+    const nextSubs = current.map((sub) => {
+      let itemsChanged = false;
+      const nextItems = sub.items.map((item) => {
+        const depSub = findMatchingSubRecipe(item, current, sub.id);
+        if (!depSub) return item;
+        if (activeChangedIds && !activeChangedIds.has(depSub.id)) return item;
+
+        const nextCost = Number((depSub.costPerUnit * (item.quantity || 0)).toFixed(2));
+        const nextUnit = normalizeRecipeUnit(depSub.unit);
+        if (
+          nextCost !== item.cost ||
+          item.ingredientId !== depSub.id ||
+          normalizeRecipeUnit(item.unit) !== nextUnit
+        ) {
+          itemsChanged = true;
+          return {
+            ...item,
+            ingredientId: depSub.id,
+            unit: nextUnit,
+            cost: nextCost,
+          };
+        }
+        return item;
+      });
+
+      if (!itemsChanged) return sub;
+      const recalculated = recalculateSubRecipeTotals({ ...sub, items: nextItems });
+      if (
+        recalculated.costPerUnit !== sub.costPerUnit ||
+        recalculated.totalCost !== sub.totalCost
+      ) {
+        nextChangedIds.add(recalculated.id);
+      }
+      return recalculated;
+    });
+
+    current = nextSubs;
+    if (nextChangedIds.size === 0) break;
+    activeChangedIds = nextChangedIds;
+  }
+
+  return current;
+}
+
+/**
+ * Recalcula TODAS as sub-receitas diretamente a partir dos preços vigentes na Base de Custos
+ * e converge todos os níveis encadeados de sub-receitas dependentes.
+ */
+export function recalculateAllSubRecipesFromBase(
+  subRecipes: SubRecipe[],
+  ingredients: Ingredient[]
+): SubRecipe[] {
+  if (!subRecipes || subRecipes.length === 0) return [];
+
+  const refreshedFromBase = subRecipes.map((sub) => {
+    const nextItems = sub.items.map((item) => {
+      const resolved = resolveRecipeItemUnitCost(item, ingredients, subRecipes, sub.id);
+      return {
+        ...item,
+        ingredientId: resolved.matchedId || item.ingredientId,
+        unit: item.unit ? normalizeRecipeUnit(item.unit) : resolved.unit,
+        cost: resolved.calculatedCost,
+      };
+    });
+    return recalculateSubRecipeTotals({ ...sub, items: nextItems });
+  });
+
+  return propagateSubRecipeDependencies(refreshedFromBase);
+}
+
+/**
  * Quando um ou mais insumos são alterados na Base de Custos (ex: Creme de Leite),
  * propaga o novo custo unitário para TODAS as sub-receitas que utilizam aquele insumo
- * (e em seguida para sub-receitas dependentes).
+ * e converge todos os níveis subsequentes de sub-receitas dependentes (2º, 3º... N níveis).
  */
 export function cascadeIngredientUpdateToSubRecipes(
   subRecipes: SubRecipe[],
@@ -569,6 +656,8 @@ export function cascadeIngredientUpdateToSubRecipes(
   updatedIngredientIds: Set<string>,
   updatedIngredientNames: Set<string>
 ): SubRecipe[] {
+  const changedSubIds = new Set<string>();
+
   // Pass 1: update sub-recipe items referencing any updated raw ingredient
   const pass1 = subRecipes.map((sub) => {
     let changed = false;
@@ -597,42 +686,29 @@ export function cascadeIngredientUpdateToSubRecipes(
         return {
           ...item,
           ingredientId: resolved.matchedId || item.ingredientId,
+          unit: item.unit ? normalizeRecipeUnit(item.unit) : resolved.unit,
           cost: resolved.calculatedCost,
         };
       }
       return item;
     });
 
-    if (!changed) return recalculateSubRecipeTotals(sub);
-    return recalculateSubRecipeTotals({ ...sub, items: nextItems });
+    const result = changed
+      ? recalculateSubRecipeTotals({ ...sub, items: nextItems })
+      : recalculateSubRecipeTotals(sub);
+
+    if (
+      changed ||
+      result.costPerUnit !== sub.costPerUnit ||
+      result.totalCost !== sub.totalCost
+    ) {
+      changedSubIds.add(result.id);
+    }
+    return result;
   });
 
-  // Pass 2: propagate sub-recipes that depend on other sub-recipes (e.g. Palha Italiana -> Chocolate ao Leite)
-  const changedSubIds = new Set(
-    pass1
-      .filter((s, idx) => s.costPerUnit !== subRecipes[idx]?.costPerUnit)
-      .map((s) => s.id)
-  );
   if (changedSubIds.size === 0) return pass1;
-
-  return pass1.map((sub) => {
-    let changed = false;
-    const nextItems = sub.items.map((item) => {
-      const depSub = findMatchingSubRecipe(item, pass1, sub.id);
-      if (depSub && changedSubIds.has(depSub.id)) {
-        changed = true;
-        const cost = Number((depSub.costPerUnit * (item.quantity || 0)).toFixed(2));
-        return {
-          ...item,
-          ingredientId: depSub.id,
-          cost,
-        };
-      }
-      return item;
-    });
-    if (!changed) return sub;
-    return recalculateSubRecipeTotals({ ...sub, items: nextItems });
-  });
+  return propagateSubRecipeDependencies(pass1, changedSubIds);
 }
 
 /**
@@ -661,13 +737,16 @@ export function recalculateProductItemsCost(
 }
 
 /**
- * Garante consistência total em uma loja:
- * 1) Recalcula totais das sub-receitas;
+ * Garante consistência total em uma loja (inclusive migração automática de receitas antigas):
+ * 1) Recalcula itens e totais de todas as sub-receitas a partir da Base de Custos e em N níveis;
  * 2) Sincroniza os espelhos `ing_sub_*` na Base de Custos;
  * 3) Recalcula todos os custos de itens das fichas técnicas de produtos.
  */
 export function recalculateAllStoreData(store: StoreData): StoreData {
-  const syncedSubRecipes = (store.subRecipes || []).map(recalculateSubRecipeTotals);
+  const syncedSubRecipes = recalculateAllSubRecipesFromBase(
+    store.subRecipes || [],
+    store.ingredients || []
+  );
   const syncedIngredients = syncMirrorIngredientsWithSubRecipes(
     store.ingredients || [],
     syncedSubRecipes
@@ -712,7 +791,7 @@ export function loadInitialState(): AppState {
     }
     setLocal(STORAGE_KEYS.STORES_DATA, stores);
   } else {
-    // Ensure each store has default properties and synced calculations
+    // Ensure each store has default properties and automatically migrate/recalculate saved recipes
     for (const sId of Object.keys(stores)) {
       if (!stores[sId].markupConfig.cards) {
         stores[sId].markupConfig.cards = DEFAULT_MARKUP_CONFIG.cards;
@@ -730,6 +809,7 @@ export function loadInitialState(): AppState {
       }
       stores[sId] = recalculateAllStoreData(stores[sId]);
     }
+    setLocal(STORAGE_KEYS.STORES_DATA, stores);
   }
 
   const validStores = stores as Record<string, StoreData>;

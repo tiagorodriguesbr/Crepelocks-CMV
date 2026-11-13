@@ -10,7 +10,7 @@ import {
   cascadeIngredientUpdateToSubRecipes,
   syncMirrorIngredientsWithSubRecipes,
   recalculateAllStoreData,
-  findMatchingSubRecipe,
+  propagateSubRecipeDependencies,
   replicateStoreData,
   MarkupConfig,
   STORAGE_KEYS,
@@ -526,24 +526,11 @@ export default function App() {
         const pass1 = s.subRecipes.map((sr) =>
           sr.id === normalizedSub.id ? normalizedSub : sr
         );
-        // Propagate to any 2nd-level sub-recipes that use this sub-recipe (e.g. Palha Italiana -> Chocolate ao Leite)
-        const nextSubRecipes = pass1.map((sr) => {
-          if (sr.id === normalizedSub.id) return sr;
-          let changed = false;
-          const nextItems = sr.items.map((it) => {
-            const dep = findMatchingSubRecipe(it, pass1, sr.id);
-            if (dep && dep.id === normalizedSub.id) {
-              changed = true;
-              return {
-                ...it,
-                ingredientId: dep.id,
-                cost: Number((dep.costPerUnit * (it.quantity || 0)).toFixed(2)),
-              };
-            }
-            return it;
-          });
-          return changed ? recalculateSubRecipeTotals({ ...sr, items: nextItems }) : sr;
-        });
+        // Propagate across ALL chained sub-recipe levels (Level 1 -> Level 2 -> Level 3 -> ... N)
+        const nextSubRecipes = propagateSubRecipeDependencies(
+          pass1,
+          new Set([normalizedSub.id])
+        );
 
         // Keep mirror ing_sub_* entries in Base de Custos synchronized
         const nextIngredients = syncMirrorIngredientsWithSubRecipes(
@@ -575,7 +562,11 @@ export default function App() {
   const handleAddSubRecipe = (newSub: SubRecipe) => {
     const normalized = recalculateSubRecipeTotals(newSub);
     updateStateAndPersist((s) => {
-      const nextSubRecipes = [normalized, ...s.subRecipes];
+      const pass1 = [normalized, ...s.subRecipes];
+      const nextSubRecipes = propagateSubRecipeDependencies(
+        pass1,
+        new Set([normalized.id])
+      );
       const nextIngredients = syncMirrorIngredientsWithSubRecipes(
         s.ingredients,
         nextSubRecipes
