@@ -102,9 +102,7 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
 
   const getProductCount = (categoryName: string) => {
     return products.filter(
-      (p) =>
-        (p.classification && p.classification.toLowerCase() === categoryName.toLowerCase()) ||
-        (p.category && p.category.toLowerCase() === categoryName.toLowerCase())
+      (p) => p.classification && p.classification.toLowerCase() === categoryName.toLowerCase()
     ).length;
   };
 
@@ -115,16 +113,18 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
         aria-modal="true"
         className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200"
       >
-        <div className="bg-white rounded-2xl max-w-2xl w-full shadow-2xl overflow-hidden border border-slate-100 flex flex-col max-h-[85vh]">
+        <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-2xl w-full shadow-2xl overflow-hidden border border-slate-200 dark:border-slate-800 flex flex-col max-h-[85vh]">
           {/* Header */}
-          <div className="p-6 border-b border-slate-100 flex items-center justify-between bg-slate-50/60">
+          <div className="p-6 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50/80 dark:bg-slate-800/50">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-amber-500 text-white flex items-center justify-center shadow-sm shadow-amber-200">
+              <div className="w-10 h-10 rounded-xl bg-amber-500 text-slate-950 flex items-center justify-center shadow-sm">
                 <Tag className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="text-lg font-bold text-slate-800">Gerenciar Categorias</h3>
-                <p className="text-xs text-slate-500">
+                <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">
+                  Gerenciar Categorias
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
                   Cadastre, renomeie e organize categorias de produtos e fichas técnicas
                 </p>
               </div>
@@ -132,31 +132,31 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-200/60 transition-colors"
+              className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-lg hover:bg-slate-200/60 dark:hover:bg-slate-700/60 transition-colors cursor-pointer"
             >
               <X className="w-5 h-5" />
             </button>
           </div>
 
           {/* Form to add new category */}
-          <div className="p-6 border-b border-slate-100 bg-white">
-            <form onSubmit={handleAdd} className="flex gap-2">
+          <div className="p-6 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+            <form onSubmit={handleAdd} className="flex flex-col sm:flex-row gap-2.5">
               <div className="relative flex-1">
                 <input
                   type="text"
-                  placeholder="Nome da nova categoria (ex: Crepes Especiais, Bebidas...)"
+                  placeholder="Nome da nova categoria (ex: Crepes Especiais, Combos Duplos...)"
                   value={newCatName}
                   onChange={(e) => {
                     setNewCatName(e.target.value);
                     if (errorMsg) setErrorMsg(null);
                   }}
-                  className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-500"
+                  className="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-500"
                 />
               </div>
               <button
                 type="submit"
                 disabled={!newCatName.trim()}
-                className="px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white font-medium text-sm transition-colors flex items-center gap-1.5 shadow-sm shadow-amber-200"
+                className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-bold text-sm transition-colors flex items-center justify-center gap-1.5 shadow-sm cursor-pointer shrink-0"
               >
                 <Plus className="w-4 h-4" />
                 Cadastrar
@@ -164,7 +164,7 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
             </form>
 
             {errorMsg && (
-              <div className="mt-2.5 flex items-center gap-1.5 text-xs text-rose-600">
+              <div className="mt-2.5 flex items-center gap-1.5 text-xs text-rose-600 dark:text-rose-400">
                 <AlertCircle className="w-4 h-4" />
                 <span>{errorMsg}</span>
               </div>
@@ -172,7 +172,7 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
           </div>
 
           {/* Search bar & count */}
-          <div className="px-6 py-3 bg-slate-50 border-b border-slate-100 flex items-center justify-between gap-4">
+          <div className="px-6 py-3 bg-slate-50 dark:bg-slate-800/40 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-4">
             <div className="relative flex-1 max-w-xs">
               <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
               <input
@@ -180,16 +180,16 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
                 placeholder="Buscar categoria..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full pl-9 pr-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500"
+                className="w-full pl-9 pr-3 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500"
               />
             </div>
-            <span className="text-xs font-medium text-slate-500">
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
               Total: {categories.length} {categories.length === 1 ? 'categoria' : 'categorias'}
             </span>
           </div>
 
           {/* Category List */}
-          <div className="p-6 overflow-y-auto flex-1 divide-y divide-slate-100 space-y-2">
+          <div className="p-6 overflow-y-auto flex-1 divide-y divide-slate-100 dark:divide-slate-800 space-y-1.5">
             {filteredCategories.length === 0 ? (
               <div className="text-center py-8 text-slate-400 text-sm">
                 Nenhuma categoria encontrada.
@@ -202,7 +202,7 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
                 return (
                   <div
                     key={cat}
-                    className="pt-2 pb-2 flex items-center justify-between gap-3 group hover:bg-slate-50/80 px-3 py-2 rounded-xl transition-colors"
+                    className="flex items-center justify-between gap-3 group hover:bg-slate-50 dark:hover:bg-slate-800/60 px-3 py-2.5 rounded-xl transition-colors"
                   >
                     {isEditing ? (
                       <div className="flex-1 flex items-center gap-2">
@@ -215,12 +215,12 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
                             if (e.key === 'Escape') setEditingCat(null);
                           }}
                           autoFocus
-                          className="flex-1 px-3 py-1.5 border border-amber-400 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/30"
+                          className="flex-1 px-3 py-1.5 bg-white dark:bg-slate-800 border border-amber-500 rounded-lg text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500/30"
                         />
                         <button
                           type="button"
                           onClick={() => handleSaveEdit(cat)}
-                          className="p-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg transition-colors"
+                          className="p-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg transition-colors cursor-pointer"
                           title="Salvar"
                         >
                           <Check className="w-4 h-4" />
@@ -228,7 +228,7 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
                         <button
                           type="button"
                           onClick={() => setEditingCat(null)}
-                          className="p-1.5 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-lg transition-colors"
+                          className="p-1.5 bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 rounded-lg transition-colors cursor-pointer"
                           title="Cancelar"
                         >
                           <X className="w-4 h-4" />
@@ -237,11 +237,11 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
                     ) : (
                       <>
                         <div className="flex items-center gap-3 min-w-0">
-                          <span className="font-semibold text-slate-800 text-sm truncate">
+                          <span className="font-semibold text-slate-800 dark:text-slate-100 text-sm truncate">
                             {cat}
                           </span>
                           <span
-                            className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-600 shrink-0"
+                            className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/70 dark:border-slate-700/70 shrink-0"
                             title={`${count} produtos vinculados`}
                           >
                             <ShoppingBag className="w-3 h-3 text-slate-400" />
@@ -253,7 +253,7 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
                           <button
                             type="button"
                             onClick={() => startEdit(cat)}
-                            className="p-1.5 text-slate-400 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-colors"
+                            className="p-1.5 text-slate-400 hover:text-amber-600 dark:hover:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/30 rounded-lg transition-colors cursor-pointer"
                             title="Renomear categoria"
                           >
                             <Edit2 className="w-4 h-4" />
@@ -261,7 +261,7 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
                           <button
                             type="button"
                             onClick={() => setCatToDelete(cat)}
-                            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
+                            className="p-1.5 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 rounded-lg transition-colors cursor-pointer"
                             title="Excluir categoria"
                           >
                             <Trash2 className="w-4 h-4" />
@@ -276,14 +276,14 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
           </div>
 
           {/* Footer */}
-          <div className="p-4 border-t border-slate-100 bg-slate-50 flex items-center justify-between">
-            <span className="text-xs text-slate-500">
+          <div className="p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 flex items-center justify-between gap-3">
+            <span className="text-xs text-slate-500 dark:text-slate-400">
               Ao renomear uma categoria, todos os produtos correspondentes são atualizados automaticamente.
             </span>
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-semibold transition-colors"
+              className="px-4 py-2 rounded-xl bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-800 dark:text-slate-100 text-xs font-semibold transition-colors cursor-pointer shrink-0"
             >
               Fechar
             </button>

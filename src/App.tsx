@@ -5,12 +5,12 @@ import {
   saveStateToLocal,
   syncStateToFirebase,
   loadStateFromFirebase,
-  recalculateProductItemsCost,
   recalculateSubRecipeTotals,
   cascadeIngredientUpdateToSubRecipes,
   syncMirrorIngredientsWithSubRecipes,
   recalculateAllStoreData,
   propagateSubRecipeDependencies,
+  propagateProductDependencies,
   replicateStoreData,
   MarkupConfig,
   STORAGE_KEYS,
@@ -447,7 +447,16 @@ export default function App() {
   // Markup Config updates
   const handleUpdateMarkupConfig = (newConfig: MarkupConfig) => {
     with2FA('Alterar parâmetros de Markup', () => {
-      updateStateAndPersist((s) => ({ ...s, markupConfig: newConfig }));
+      updateStateAndPersist((s) => ({
+        ...s,
+        markupConfig: newConfig,
+        products: propagateProductDependencies(
+          s.products,
+          s.ingredients,
+          s.subRecipes,
+          newConfig
+        ),
+      }));
       addAuditEntry(
         'TAXA_ALTERADA',
         'Taxa',
@@ -462,15 +471,16 @@ export default function App() {
   const handleUpdateProduct = (updatedProduct: Product) => {
     with2FA(`Atualizar ficha técnica de "${updatedProduct.name}"`, () => {
       updateStateAndPersist((s) => {
-        const recalculated = recalculateProductItemsCost(
-          updatedProduct,
-          s.ingredients,
-          s.subRecipes
+        const replaced = s.products.map((p) =>
+          p.id === updatedProduct.id ? updatedProduct : p
         );
         return {
           ...s,
-          products: s.products.map((p) =>
-            p.id === updatedProduct.id ? recalculated : p
+          products: propagateProductDependencies(
+            replaced,
+            s.ingredients,
+            s.subRecipes,
+            s.markupConfig
           ),
         };
       });
@@ -482,12 +492,15 @@ export default function App() {
   const handleBatchUpdateProducts = (updatedProducts: Product[]) => {
     updateStateAndPersist((s) => {
       const updateMap = new Map(updatedProducts.map((p) => [p.id, p]));
+      const replaced = s.products.map((p) => updateMap.get(p.id) || p);
       return {
         ...s,
-        products: s.products.map((p) => {
-          const matched = updateMap.get(p.id);
-          return matched ? recalculateProductItemsCost(matched, s.ingredients, s.subRecipes) : p;
-        }),
+        products: propagateProductDependencies(
+          replaced,
+          s.ingredients,
+          s.subRecipes,
+          s.markupConfig
+        ),
       };
     });
     addAuditEntry(
@@ -501,10 +514,15 @@ export default function App() {
 
   const handleAddProduct = (newProd: Product) => {
     updateStateAndPersist((s) => {
-      const computed = recalculateProductItemsCost(newProd, s.ingredients, s.subRecipes);
+      const withNew = [newProd, ...s.products];
       return {
         ...s,
-        products: [computed, ...s.products],
+        products: propagateProductDependencies(
+          withNew,
+          s.ingredients,
+          s.subRecipes,
+          s.markupConfig
+        ),
       };
     });
     addAuditEntry('FICHA_CRIADA', 'Produto', newProd.name, 'Nova ficha técnica criada');
@@ -516,7 +534,12 @@ export default function App() {
     with2FA(`Excluir o produto "${target?.name || productId}"`, () => {
       updateStateAndPersist((s) => ({
         ...s,
-        products: s.products.filter((p) => p.id !== productId),
+        products: propagateProductDependencies(
+          s.products.filter((p) => p.id !== productId),
+          s.ingredients,
+          s.subRecipes,
+          s.markupConfig
+        ),
       }));
       addAuditEntry('FICHA_EDITADA', 'Produto', target?.name || productId, 'Produto excluído do cardápio');
       showToast('Produto excluído.');
@@ -543,9 +566,12 @@ export default function App() {
           nextSubRecipes
         );
 
-        // Automatically propagate subrecipe cost change to all products!
-        const nextProducts = s.products.map((p) =>
-          recalculateProductItemsCost(p, nextIngredients, nextSubRecipes)
+        // Automatically propagate subrecipe cost change to all products and parent combos!
+        const nextProducts = propagateProductDependencies(
+          s.products,
+          nextIngredients,
+          nextSubRecipes,
+          s.markupConfig
         );
         return {
           ...s,
@@ -576,8 +602,11 @@ export default function App() {
         s.ingredients,
         nextSubRecipes
       );
-      const nextProducts = s.products.map((p) =>
-        recalculateProductItemsCost(p, nextIngredients, nextSubRecipes)
+      const nextProducts = propagateProductDependencies(
+        s.products,
+        nextIngredients,
+        nextSubRecipes,
+        s.markupConfig
       );
       return {
         ...s,
@@ -595,8 +624,11 @@ export default function App() {
     with2FA(`Excluir a receita/base "${target?.name || id}"`, () => {
       updateStateAndPersist((s) => {
         const nextSubRecipes = s.subRecipes.filter((sr) => sr.id !== id);
-        const nextProducts = s.products.map((p) =>
-          recalculateProductItemsCost(p, s.ingredients, nextSubRecipes)
+        const nextProducts = propagateProductDependencies(
+          s.products,
+          s.ingredients,
+          nextSubRecipes,
+          s.markupConfig
         );
         return {
           ...s,
@@ -636,9 +668,12 @@ export default function App() {
         nextSubRecipes
       );
 
-      // Cascade 3: Recalcula todas as Fichas Técnicas de Produtos
-      const nextProducts = s.products.map((p) =>
-        recalculateProductItemsCost(p, syncedIngredients, nextSubRecipes)
+      // Cascade 3: Recalcula todas as Fichas Técnicas de Produtos e Combos dependentes
+      const nextProducts = propagateProductDependencies(
+        s.products,
+        syncedIngredients,
+        nextSubRecipes,
+        s.markupConfig
       );
 
       return {
@@ -674,8 +709,11 @@ export default function App() {
         nextIngredients,
         nextSubRecipes
       );
-      const nextProducts = s.products.map((p) =>
-        recalculateProductItemsCost(p, syncedIngredients, nextSubRecipes)
+      const nextProducts = propagateProductDependencies(
+        s.products,
+        syncedIngredients,
+        nextSubRecipes,
+        s.markupConfig
       );
       return {
         ...s,
@@ -739,8 +777,11 @@ export default function App() {
           nextIngredients,
           nextSubRecipes
         );
-        const nextProducts = s.products.map((p) =>
-          recalculateProductItemsCost(p, syncedIngredients, nextSubRecipes)
+        const nextProducts = propagateProductDependencies(
+          s.products,
+          syncedIngredients,
+          nextSubRecipes,
+          s.markupConfig
         );
 
         return {
@@ -869,12 +910,12 @@ export default function App() {
 
   // Exports
   const handleExportExcel = () => {
-    exportToExcel(appState.products, appState.ingredients, appState.markupConfig);
+    exportToExcel(appState.products, appState.ingredients, appState.markupConfig, appState.subRecipes);
     showToast('Planilha Excel (.xlsx) exportada com sucesso.');
   };
 
   const handleExportPdf = () => {
-    exportToPDF(appState.products, appState.ingredients, appState.markupConfig);
+    exportToPDF(appState.products, appState.ingredients, appState.markupConfig, appState.subRecipes);
     showToast('Relatório PDF exportado com sucesso.');
   };
 

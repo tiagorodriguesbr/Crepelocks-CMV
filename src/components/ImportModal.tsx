@@ -78,8 +78,8 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, onImp
           parsedProducts = rawData.map((row, idx) => ({
             id: `prod_imp_${idx + 1}`,
             name: row['Produto'] || row['Nome'] || `Receita ${idx + 1}`,
-            classification: row['Classificação'] || 'Crepe Mega',
-            category: row['Categoria'] || 'Geral',
+            classification: row['Classificação'] || row['Categoria'] || 'Crepes Salgados Mega',
+            category: row['Classificação'] || row['Categoria'] || 'Crepes Salgados Mega',
             items: [],
             packagingItems: [],
             storePrice: parseFloat(row['Preço Loja'] || row['Preço Balcão'] || 25),
@@ -94,8 +94,8 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, onImp
           parsedProducts = rawData.slice(0, 50).map((row, idx) => ({
             id: `prod_imp_${idx + 1}`,
             name: row['Produto'] || row['Nome'] || Object.values(row)[0]?.toString() || `Item ${idx + 1}`,
-            classification: 'Geral',
-            category: 'Geral',
+            classification: 'Bebidas',
+            category: 'Bebidas',
             items: [],
             packagingItems: [],
             storePrice: parseFloat(row['Preço Loja'] || 25),

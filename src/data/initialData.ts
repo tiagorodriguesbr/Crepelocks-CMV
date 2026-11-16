@@ -23,6 +23,8 @@ export interface RecipeItem {
   unit: string;
   cost: number;
   channel?: 'all' | 'loja' | 'delivery' | 'express';
+  itemType?: 'ingredient' | 'subrecipe' | 'product';
+  productId?: string;
 }
 
 export interface PackagingItem {
@@ -42,6 +44,8 @@ export interface Product {
   ifoodPrice: number;
   targetMarkup: number;
   notes?: string;
+  comboDiscountType?: 'percent' | 'fixed';
+  comboDiscountValue?: number;
 }
 
 export interface SubRecipeItem {
@@ -1598,8 +1602,8 @@ export const INITIAL_PRODUCTS: Product[] = [
   {
     "id": "prod_1",
     "name": "Crepe Frango com Catupiry",
-    "classification": "Crepe Mega",
-    "category": "Classicos",
+    "classification": "Crepes Salgados Mega",
+    "category": "Crepes Salgados Mega",
     "items": [
       {
         "ingredientName": "massa Mega",
@@ -1627,15 +1631,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_2",
     "name": "Crepe Peito de Peru com Minas",
-    "classification": "Crepe Mega",
-    "category": "Classicos",
+    "classification": "Crepes Salgados Mega",
+    "category": "Crepes Salgados Mega",
     "items": [
       {
         "ingredientName": "massa Mega",
@@ -1663,15 +1667,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_3",
     "name": "Crepe Mega Queijo com Presunto, Tomate e Orégano",
-    "classification": "Crepe Mega",
-    "category": "Classicos",
+    "classification": "Crepes Salgados Mega",
+    "category": "Crepes Salgados Mega",
     "items": [
       {
         "ingredientName": "massa Mega",
@@ -1699,15 +1703,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_4",
     "name": "Crepe Mega Calabresa, Muçarela e Cebola",
-    "classification": "Crepe Mega",
-    "category": "Classicos",
+    "classification": "Crepes Salgados Mega",
+    "category": "Crepes Salgados Mega",
     "items": [
       {
         "ingredientName": "massa Mega",
@@ -1719,7 +1723,7 @@ export const INITIAL_PRODUCTS: Product[] = [
         "ingredientName": "Calabresa Especial",
         "unit": "g",
         "weight": 100,
-        "cost": 3.0
+        "cost": 3
       },
       {
         "ingredientName": "Muçarela",
@@ -1741,15 +1745,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_5",
-    "name": "Crepe Classico",
-    "classification": "Crepe Mega",
-    "category": "Na vibe do Presunto",
+    "name": "Crepe Mega Clássico",
+    "classification": "Crepes Salgados Mega",
+    "category": "Crepes Salgados Mega",
     "items": [
       {
         "ingredientName": "massa Mega",
@@ -1777,15 +1781,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_6",
     "name": "Crepe Mega Sagaz",
-    "classification": "Crepe Mega",
-    "category": "Na vibe do Presunto",
+    "classification": "Crepes Salgados Mega",
+    "category": "Crepes Salgados Mega",
     "items": [
       {
         "ingredientName": "massa Mega",
@@ -1813,15 +1817,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_7",
     "name": "Crepe Mega Provoleta",
-    "classification": "Crepe Mega",
-    "category": "Na vibe do Presunto",
+    "classification": "Crepes Salgados Mega",
+    "category": "Crepes Salgados Mega",
     "items": [
       {
         "ingredientName": "massa Mega",
@@ -1849,15 +1853,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_8",
     "name": "Crepe Atrevido",
-    "classification": "Crepe Mega",
-    "category": "Na vibe do Queijo",
+    "classification": "Crepes Salgados Mega",
+    "category": "Crepes Salgados Mega",
     "items": [
       {
         "ingredientName": "massa Mega",
@@ -1885,15 +1889,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_9",
     "name": "Crepe Jamaica",
-    "classification": "Crepe Mega",
-    "category": "Na vibe do Queijo",
+    "classification": "Crepes Salgados Mega",
+    "category": "Crepes Salgados Mega",
     "items": [
       {
         "ingredientName": "massa Mega",
@@ -1921,15 +1925,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_10",
     "name": "Crepe Tranquilo",
-    "classification": "Crepe Mega",
-    "category": "Na vibe do Queijo",
+    "classification": "Crepes Salgados Mega",
+    "category": "Crepes Salgados Mega",
     "items": [
       {
         "ingredientName": "massa Mega",
@@ -1957,15 +1961,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_11",
     "name": "Crepe Murruga",
-    "classification": "Crepe Mega",
-    "category": "Na vibe do Queijo",
+    "classification": "Crepes Salgados Mega",
+    "category": "Crepes Salgados Mega",
     "items": [
       {
         "ingredientName": "massa Mega",
@@ -1993,15 +1997,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_12",
     "name": "Crepe Lasagna de Carne",
-    "classification": "Crepe Mega",
-    "category": "Os Gratinados",
+    "classification": "Crepes Salgados Mega",
+    "category": "Crepes Salgados Mega",
     "items": [
       {
         "ingredientName": "massa Mega",
@@ -2029,15 +2033,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_13",
     "name": "Crepe Parmegiana Frango",
-    "classification": "Crepe Mega",
-    "category": "Os Gratinados",
+    "classification": "Crepes Salgados Mega",
+    "category": "Crepes Salgados Mega",
     "items": [
       {
         "ingredientName": "massa Mega",
@@ -2065,15 +2069,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_14",
     "name": "Crepe Ovo Mexido Fininho",
-    "classification": "Crepe Mega",
-    "category": "Na vibe do Ovo",
+    "classification": "Crepes Salgados Mega",
+    "category": "Crepes Salgados Mega",
     "items": [
       {
         "ingredientName": "massa Mega",
@@ -2101,15 +2105,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_15",
     "name": "Crepe Ovo Mexido Bacon Sarado",
-    "classification": "Crepe Mega",
-    "category": "Na vibe do Ovo",
+    "classification": "Crepes Salgados Mega",
+    "category": "Crepes Salgados Mega",
     "items": [
       {
         "ingredientName": "massa Mega",
@@ -2137,15 +2141,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_16",
     "name": "Crepe Borogodó",
-    "classification": "Crepe Mega",
-    "category": "Na vibe do Frango",
+    "classification": "Crepes Salgados Mega",
+    "category": "Crepes Salgados Mega",
     "items": [
       {
         "ingredientName": "massa Mega",
@@ -2173,15 +2177,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_17",
     "name": "Crepe Chapado",
-    "classification": "Crepe Mega",
-    "category": "Na vibe do Frango",
+    "classification": "Crepes Salgados Mega",
+    "category": "Crepes Salgados Mega",
     "items": [
       {
         "ingredientName": "massa Mega",
@@ -2209,15 +2213,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_18",
     "name": "Crepe Frangozola",
-    "classification": "Crepe Mega",
-    "category": "Na vibe do Frango",
+    "classification": "Crepes Salgados Mega",
+    "category": "Crepes Salgados Mega",
     "items": [
       {
         "ingredientName": "massa Mega",
@@ -2245,15 +2249,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_19",
     "name": "Crepe Mega Jammin",
-    "classification": "Crepe Mega",
-    "category": "Na vibe do Frango",
+    "classification": "Crepes Salgados Mega",
+    "category": "Crepes Salgados Mega",
     "items": [
       {
         "ingredientName": "massa Mega",
@@ -2281,15 +2285,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_20",
     "name": "Crepe Mega Fala Serio",
-    "classification": "Crepe Mega",
-    "category": "Na vibe do Frango",
+    "classification": "Crepes Salgados Mega",
+    "category": "Crepes Salgados Mega",
     "items": [
       {
         "ingredientName": "massa Mega",
@@ -2317,15 +2321,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_21",
     "name": "Crepe Mega Surreal",
-    "classification": "Crepe Mega",
-    "category": "Na vibe do Frango",
+    "classification": "Crepes Salgados Mega",
+    "category": "Crepes Salgados Mega",
     "items": [
       {
         "ingredientName": "massa Mega",
@@ -2353,15 +2357,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_22",
     "name": "Crepe Chilli Mexicano",
-    "classification": "Crepe Mega",
-    "category": "Os Picantes",
+    "classification": "Crepes Salgados Mega",
+    "category": "Crepes Salgados Mega",
     "items": [
       {
         "ingredientName": "massa Mega",
@@ -2389,15 +2393,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_23",
     "name": "Crepe Marrento",
-    "classification": "Crepe Mega",
-    "category": "Os Picantes",
+    "classification": "Crepes Salgados Mega",
+    "category": "Crepes Salgados Mega",
     "items": [
       {
         "ingredientName": "massa Mega",
@@ -2425,15 +2429,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_24",
     "name": "Crepe Tipo Assim",
-    "classification": "Crepe Mega",
-    "category": "Na vibe da Calabresa",
+    "classification": "Crepes Salgados Mega",
+    "category": "Crepes Salgados Mega",
     "items": [
       {
         "ingredientName": "massa Mega",
@@ -2461,15 +2465,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_25",
     "name": "Crepe Mega Show de Bola",
-    "classification": "Crepe Mega",
-    "category": "Na vibe da Calabresa",
+    "classification": "Crepes Salgados Mega",
+    "category": "Crepes Salgados Mega",
     "items": [
       {
         "ingredientName": "massa Mega",
@@ -2497,15 +2501,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_26",
     "name": "Crepe Mega Jahé",
-    "classification": "Crepe Mega",
-    "category": "Na vibe da Calabresa",
+    "classification": "Crepes Salgados Mega",
+    "category": "Crepes Salgados Mega",
     "items": [
       {
         "ingredientName": "massa Mega",
@@ -2533,15 +2537,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_27",
     "name": "Crepe Camarão Catupiry",
-    "classification": "Crepe Mega",
-    "category": "Os Do Mar",
+    "classification": "Crepes Salgados Mega",
+    "category": "Crepes Salgados Mega",
     "items": [
       {
         "ingredientName": "massa Mega",
@@ -2569,15 +2573,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_28",
     "name": "Crepe Marola",
-    "classification": "Crepe Mega",
-    "category": "Os Do Mar",
+    "classification": "Crepes Salgados Mega",
+    "category": "Crepes Salgados Mega",
     "items": [
       {
         "ingredientName": "massa Mega",
@@ -2605,15 +2609,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_29",
     "name": "Crepe Nordestino",
-    "classification": "Crepe Mega",
-    "category": "Os Intensos",
+    "classification": "Crepes Salgados Mega",
+    "category": "Crepes Salgados Mega",
     "items": [
       {
         "ingredientName": "massa Mega",
@@ -2641,15 +2645,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_30",
     "name": "Crepe Sinistro",
-    "classification": "Crepe Mega",
-    "category": "Os Intensos",
+    "classification": "Crepes Salgados Mega",
+    "category": "Crepes Salgados Mega",
     "items": [
       {
         "ingredientName": "massa Mega",
@@ -2677,15 +2681,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_31",
     "name": "Crepe Mega Boi Chic",
-    "classification": "Crepe Mega",
-    "category": "Os Intensos",
+    "classification": "Crepes Salgados Mega",
+    "category": "Crepes Salgados Mega",
     "items": [
       {
         "ingredientName": "massa Mega",
@@ -2713,15 +2717,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_32",
     "name": "Crepe Mega Marombeiro",
-    "classification": "Crepe Mega",
-    "category": "Na Vibe do Peru",
+    "classification": "Crepes Salgados Mega",
+    "category": "Crepes Salgados Mega",
     "items": [
       {
         "ingredientName": "massa Mega",
@@ -2749,15 +2753,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_33",
     "name": "Crepe Mega Surfista",
-    "classification": "Crepe Mega",
-    "category": "Na Vibe do Peru",
+    "classification": "Crepes Salgados Mega",
+    "category": "Crepes Salgados Mega",
     "items": [
       {
         "ingredientName": "massa Mega",
@@ -2785,15 +2789,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_34",
     "name": "Crepe Mega Bacana",
-    "classification": "Crepe Mega",
-    "category": "Na Vibe do Peru",
+    "classification": "Crepes Salgados Mega",
+    "category": "Crepes Salgados Mega",
     "items": [
       {
         "ingredientName": "massa Mega",
@@ -2821,15 +2825,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_35",
     "name": "Crepe Midi Frango com Catupiry",
-    "classification": "Crepe Midi",
-    "category": "Classicos",
+    "classification": "Crepes Salgados Midi",
+    "category": "Crepes Salgados Midi",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -2857,15 +2861,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 27.0,
-    "ifoodPrice": 33.0,
+    "storePrice": 27,
+    "ifoodPrice": 33,
     "targetMarkup": 0
   },
   {
     "id": "prod_36",
     "name": "Crepe Midi Peito de Peru com Minas",
-    "classification": "Crepe Midi",
-    "category": "Classicos",
+    "classification": "Crepes Salgados Midi",
+    "category": "Crepes Salgados Midi",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -2893,15 +2897,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 27.0,
-    "ifoodPrice": 33.0,
+    "storePrice": 27,
+    "ifoodPrice": 33,
     "targetMarkup": 0
   },
   {
     "id": "prod_37",
     "name": "Crepe Midi Queijo com Presunto, Tomate e Orégano",
-    "classification": "Crepe Midi",
-    "category": "Classicos",
+    "classification": "Crepes Salgados Midi",
+    "category": "Crepes Salgados Midi",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -2929,15 +2933,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 27.0,
-    "ifoodPrice": 33.0,
+    "storePrice": 27,
+    "ifoodPrice": 33,
     "targetMarkup": 0
   },
   {
     "id": "prod_38",
     "name": "Crepe Midi Calabresa, Muçarela e Cebola",
-    "classification": "Crepe Midi",
-    "category": "Classicos",
+    "classification": "Crepes Salgados Midi",
+    "category": "Crepes Salgados Midi",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -2965,15 +2969,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 27.0,
-    "ifoodPrice": 33.0,
+    "storePrice": 27,
+    "ifoodPrice": 33,
     "targetMarkup": 0
   },
   {
     "id": "prod_39",
-    "name": "Crepe Classico",
-    "classification": "Crepe Midi",
-    "category": "Na vibe do Presunto",
+    "name": "Crepe Midi Clássico",
+    "classification": "Crepes Salgados Midi",
+    "category": "Crepes Salgados Midi",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -3001,15 +3005,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 27.0,
-    "ifoodPrice": 33.0,
+    "storePrice": 27,
+    "ifoodPrice": 33,
     "targetMarkup": 0
   },
   {
     "id": "prod_40",
     "name": "Crepe Midi Sagaz",
-    "classification": "Crepe Midi",
-    "category": "Na vibe do Presunto",
+    "classification": "Crepes Salgados Midi",
+    "category": "Crepes Salgados Midi",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -3037,15 +3041,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 27.0,
-    "ifoodPrice": 33.0,
+    "storePrice": 27,
+    "ifoodPrice": 33,
     "targetMarkup": 0
   },
   {
     "id": "prod_41",
     "name": "Crepe Midi Provoleta",
-    "classification": "Crepe Midi",
-    "category": "Na vibe do Presunto",
+    "classification": "Crepes Salgados Midi",
+    "category": "Crepes Salgados Midi",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -3073,15 +3077,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 27.0,
-    "ifoodPrice": 33.0,
+    "storePrice": 27,
+    "ifoodPrice": 33,
     "targetMarkup": 0
   },
   {
     "id": "prod_42",
     "name": "Crepe Midi Tranquilo",
-    "classification": "Crepe Midi",
-    "category": "Na vibe do Queijo",
+    "classification": "Crepes Salgados Midi",
+    "category": "Crepes Salgados Midi",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -3109,15 +3113,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 27.0,
-    "ifoodPrice": 33.0,
+    "storePrice": 27,
+    "ifoodPrice": 33,
     "targetMarkup": 0
   },
   {
     "id": "prod_43",
     "name": "Crepe Midi Atrevido",
-    "classification": "Crepe Midi",
-    "category": "Na vibe do Queijo",
+    "classification": "Crepes Salgados Midi",
+    "category": "Crepes Salgados Midi",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -3145,15 +3149,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 27.0,
-    "ifoodPrice": 33.0,
+    "storePrice": 27,
+    "ifoodPrice": 33,
     "targetMarkup": 0
   },
   {
     "id": "prod_44",
     "name": "Crepe Midi Jamaica",
-    "classification": "Crepe Midi",
-    "category": "Na vibe do Queijo",
+    "classification": "Crepes Salgados Midi",
+    "category": "Crepes Salgados Midi",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -3181,15 +3185,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 27.0,
-    "ifoodPrice": 33.0,
+    "storePrice": 27,
+    "ifoodPrice": 33,
     "targetMarkup": 0
   },
   {
     "id": "prod_45",
     "name": "Crepe Midi Murruga",
-    "classification": "Crepe Midi",
-    "category": "Na vibe do Queijo",
+    "classification": "Crepes Salgados Midi",
+    "category": "Crepes Salgados Midi",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -3217,15 +3221,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 27.0,
-    "ifoodPrice": 33.0,
+    "storePrice": 27,
+    "ifoodPrice": 33,
     "targetMarkup": 0
   },
   {
     "id": "prod_46",
     "name": "Crepe Midi Lasagna de Carne",
-    "classification": "Crepe Midi",
-    "category": "Os Gratinados",
+    "classification": "Crepes Salgados Midi",
+    "category": "Crepes Salgados Midi",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -3253,15 +3257,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 27.0,
-    "ifoodPrice": 33.0,
+    "storePrice": 27,
+    "ifoodPrice": 33,
     "targetMarkup": 0
   },
   {
     "id": "prod_47",
     "name": "Crepe Midi Parmegiana Frango",
-    "classification": "Crepe Midi",
-    "category": "Os Gratinados",
+    "classification": "Crepes Salgados Midi",
+    "category": "Crepes Salgados Midi",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -3289,15 +3293,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 27.0,
-    "ifoodPrice": 33.0,
+    "storePrice": 27,
+    "ifoodPrice": 33,
     "targetMarkup": 0
   },
   {
     "id": "prod_48",
     "name": "Crepe Midi Ovo Sarado",
-    "classification": "Crepe Midi",
-    "category": "Na vibe do Ovo",
+    "classification": "Crepes Salgados Midi",
+    "category": "Crepes Salgados Midi",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -3325,15 +3329,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 27.0,
-    "ifoodPrice": 33.0,
+    "storePrice": 27,
+    "ifoodPrice": 33,
     "targetMarkup": 0
   },
   {
     "id": "prod_49",
     "name": "Crepe Midi Fininho",
-    "classification": "Crepe Midi",
-    "category": "Na vibe do Ovo",
+    "classification": "Crepes Salgados Midi",
+    "category": "Crepes Salgados Midi",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -3361,15 +3365,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 27.0,
-    "ifoodPrice": 33.0,
+    "storePrice": 27,
+    "ifoodPrice": 33,
     "targetMarkup": 0
   },
   {
     "id": "prod_50",
     "name": "Crepe Midi Chapado",
-    "classification": "Crepe Midi",
-    "category": "Na vibe do Frango",
+    "classification": "Crepes Salgados Midi",
+    "category": "Crepes Salgados Midi",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -3397,15 +3401,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 27.0,
-    "ifoodPrice": 33.0,
+    "storePrice": 27,
+    "ifoodPrice": 33,
     "targetMarkup": 0
   },
   {
     "id": "prod_51",
     "name": "Crepe Midi Frangozola",
-    "classification": "Crepe Midi",
-    "category": "Na vibe do Frango",
+    "classification": "Crepes Salgados Midi",
+    "category": "Crepes Salgados Midi",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -3433,15 +3437,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 27.0,
-    "ifoodPrice": 33.0,
+    "storePrice": 27,
+    "ifoodPrice": 33,
     "targetMarkup": 0
   },
   {
     "id": "prod_52",
     "name": "Crepe Midi Borogodó",
-    "classification": "Crepe Midi",
-    "category": "Na vibe do Frango",
+    "classification": "Crepes Salgados Midi",
+    "category": "Crepes Salgados Midi",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -3469,15 +3473,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 27.0,
-    "ifoodPrice": 33.0,
+    "storePrice": 27,
+    "ifoodPrice": 33,
     "targetMarkup": 0
   },
   {
     "id": "prod_53",
     "name": "Crepe Midi Jammin",
-    "classification": "Crepe Midi",
-    "category": "Na vibe do Frango",
+    "classification": "Crepes Salgados Midi",
+    "category": "Crepes Salgados Midi",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -3505,15 +3509,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 27.0,
-    "ifoodPrice": 33.0,
+    "storePrice": 27,
+    "ifoodPrice": 33,
     "targetMarkup": 0
   },
   {
     "id": "prod_54",
     "name": "Crepe Midi Fala Serio",
-    "classification": "Crepe Midi",
-    "category": "Na vibe do Frango",
+    "classification": "Crepes Salgados Midi",
+    "category": "Crepes Salgados Midi",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -3541,15 +3545,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 27.0,
-    "ifoodPrice": 33.0,
+    "storePrice": 27,
+    "ifoodPrice": 33,
     "targetMarkup": 0
   },
   {
     "id": "prod_55",
     "name": "Crepe Midi Surreal",
-    "classification": "Crepe Midi",
-    "category": "Na vibe do Frango",
+    "classification": "Crepes Salgados Midi",
+    "category": "Crepes Salgados Midi",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -3577,15 +3581,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 27.0,
-    "ifoodPrice": 33.0,
+    "storePrice": 27,
+    "ifoodPrice": 33,
     "targetMarkup": 0
   },
   {
     "id": "prod_56",
     "name": "Crepe Midi Chilli Mexicano",
-    "classification": "Crepe Midi",
-    "category": "Os Picantes",
+    "classification": "Crepes Salgados Midi",
+    "category": "Crepes Salgados Midi",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -3613,15 +3617,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 27.0,
-    "ifoodPrice": 33.0,
+    "storePrice": 27,
+    "ifoodPrice": 33,
     "targetMarkup": 0
   },
   {
     "id": "prod_57",
     "name": "Crepe Midi Marrento",
-    "classification": "Crepe Midi",
-    "category": "Os Picantes",
+    "classification": "Crepes Salgados Midi",
+    "category": "Crepes Salgados Midi",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -3649,15 +3653,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 27.0,
-    "ifoodPrice": 33.0,
+    "storePrice": 27,
+    "ifoodPrice": 33,
     "targetMarkup": 0
   },
   {
     "id": "prod_58",
     "name": "Crepe Midi Tipo Assim",
-    "classification": "Crepe Midi",
-    "category": "Na vibe da Calabresa",
+    "classification": "Crepes Salgados Midi",
+    "category": "Crepes Salgados Midi",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -3685,15 +3689,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 27.0,
-    "ifoodPrice": 33.0,
+    "storePrice": 27,
+    "ifoodPrice": 33,
     "targetMarkup": 0
   },
   {
     "id": "prod_59",
     "name": "Crepe Midi Show de Bola",
-    "classification": "Crepe Midi",
-    "category": "Na vibe da Calabresa",
+    "classification": "Crepes Salgados Midi",
+    "category": "Crepes Salgados Midi",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -3721,15 +3725,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 27.0,
-    "ifoodPrice": 33.0,
+    "storePrice": 27,
+    "ifoodPrice": 33,
     "targetMarkup": 0
   },
   {
     "id": "prod_60",
     "name": "Crepe Midi Jaé",
-    "classification": "Crepe Midi",
-    "category": "Na vibe da Calabresa",
+    "classification": "Crepes Salgados Midi",
+    "category": "Crepes Salgados Midi",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -3757,15 +3761,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 27.0,
-    "ifoodPrice": 33.0,
+    "storePrice": 27,
+    "ifoodPrice": 33,
     "targetMarkup": 0
   },
   {
     "id": "prod_61",
     "name": "Crepe Midi Marola",
-    "classification": "Crepe Midi",
-    "category": "Os Do Mar",
+    "classification": "Crepes Salgados Midi",
+    "category": "Crepes Salgados Midi",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -3793,15 +3797,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 27.0,
-    "ifoodPrice": 33.0,
+    "storePrice": 27,
+    "ifoodPrice": 33,
     "targetMarkup": 0
   },
   {
     "id": "prod_62",
     "name": "Crepe Midi Camarão Catupiry",
-    "classification": "Crepe Midi",
-    "category": "Os Do Mar",
+    "classification": "Crepes Salgados Midi",
+    "category": "Crepes Salgados Midi",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -3829,15 +3833,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 27.0,
-    "ifoodPrice": 33.0,
+    "storePrice": 27,
+    "ifoodPrice": 33,
     "targetMarkup": 0
   },
   {
     "id": "prod_63",
     "name": "Crepe Midi Sinistro",
-    "classification": "Crepe Midi",
-    "category": "Os Intensos",
+    "classification": "Crepes Salgados Midi",
+    "category": "Crepes Salgados Midi",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -3865,15 +3869,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 27.0,
-    "ifoodPrice": 33.0,
+    "storePrice": 27,
+    "ifoodPrice": 33,
     "targetMarkup": 0
   },
   {
     "id": "prod_64",
     "name": "Crepe Midi Nordestino",
-    "classification": "Crepe Midi",
-    "category": "Os Intensos",
+    "classification": "Crepes Salgados Midi",
+    "category": "Crepes Salgados Midi",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -3901,15 +3905,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 27.0,
-    "ifoodPrice": 33.0,
+    "storePrice": 27,
+    "ifoodPrice": 33,
     "targetMarkup": 0
   },
   {
     "id": "prod_65",
     "name": "Crepe Midi Boi Chic",
-    "classification": "Crepe Midi",
-    "category": "Os Intensos",
+    "classification": "Crepes Salgados Midi",
+    "category": "Crepes Salgados Midi",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -3937,15 +3941,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 27.0,
-    "ifoodPrice": 33.0,
+    "storePrice": 27,
+    "ifoodPrice": 33,
     "targetMarkup": 0
   },
   {
     "id": "prod_66",
     "name": "Crepe Midi Marombeiro",
-    "classification": "Crepe Midi",
-    "category": "Na Vibe do Peru",
+    "classification": "Crepes Salgados Midi",
+    "category": "Crepes Salgados Midi",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -3973,15 +3977,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 27.0,
-    "ifoodPrice": 33.0,
+    "storePrice": 27,
+    "ifoodPrice": 33,
     "targetMarkup": 0
   },
   {
     "id": "prod_67",
     "name": "Crepe Midi Surfista",
-    "classification": "Crepe Midi",
-    "category": "Na Vibe do Peru",
+    "classification": "Crepes Salgados Midi",
+    "category": "Crepes Salgados Midi",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -4009,15 +4013,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 27.0,
-    "ifoodPrice": 33.0,
+    "storePrice": 27,
+    "ifoodPrice": 33,
     "targetMarkup": 0
   },
   {
     "id": "prod_68",
     "name": "Crepe Midi Bacana",
-    "classification": "Crepe Midi",
-    "category": "Na Vibe do Peru",
+    "classification": "Crepes Salgados Midi",
+    "category": "Crepes Salgados Midi",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -4045,15 +4049,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 27.0,
-    "ifoodPrice": 33.0,
+    "storePrice": 27,
+    "ifoodPrice": 33,
     "targetMarkup": 0
   },
   {
     "id": "prod_69",
     "name": "Crepe Mega Chocolate",
-    "classification": "Crepe Mega Doce",
-    "category": "Os Showcolates",
+    "classification": "Crepes Doces Mega",
+    "category": "Crepes Doces Mega",
     "items": [
       {
         "ingredientName": "massa Mega",
@@ -4075,15 +4079,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_70",
     "name": "Crepe Mega Brigadeiro Branco",
-    "classification": "Crepe Mega Doce",
-    "category": "Os Showcolates",
+    "classification": "Crepes Doces Mega",
+    "category": "Crepes Doces Mega",
     "items": [
       {
         "ingredientName": "massa Mega",
@@ -4105,15 +4109,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_71",
     "name": "Crepe Mega Casadinho",
-    "classification": "Crepe Mega Doce",
-    "category": "Os Showcolates",
+    "classification": "Crepes Doces Mega",
+    "category": "Crepes Doces Mega",
     "items": [
       {
         "ingredientName": "massa Mega",
@@ -4135,15 +4139,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_72",
     "name": "Crepe Mega Morangolate",
-    "classification": "Crepe Mega Doce",
-    "category": "Os Showcolates",
+    "classification": "Crepes Doces Mega",
+    "category": "Crepes Doces Mega",
     "items": [
       {
         "ingredientName": "massa Mega",
@@ -4165,15 +4169,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_73",
     "name": "Crepe Mega Ninguém Merece",
-    "classification": "Crepe Mega Doce",
-    "category": "Os Showcolates",
+    "classification": "Crepes Doces Mega",
+    "category": "Crepes Doces Mega",
     "items": [
       {
         "ingredientName": "massa Mega",
@@ -4195,15 +4199,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_74",
     "name": "Crepe Mega Hawai",
-    "classification": "Crepe Mega Doce",
-    "category": "Os Showcolates",
+    "classification": "Crepes Doces Mega",
+    "category": "Crepes Doces Mega",
     "items": [
       {
         "ingredientName": "massa Mega",
@@ -4225,15 +4229,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_75",
     "name": "Crepe Mega Martinica",
-    "classification": "Crepe Mega Doce",
-    "category": "Os Showcolates",
+    "classification": "Crepes Doces Mega",
+    "category": "Crepes Doces Mega",
     "items": [
       {
         "ingredientName": "massa Mega",
@@ -4255,15 +4259,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_76",
     "name": "Crepe Mega Que Beleza",
-    "classification": "Crepe Mega Doce",
-    "category": "Os Showcolates",
+    "classification": "Crepes Doces Mega",
+    "category": "Crepes Doces Mega",
     "items": [
       {
         "ingredientName": "massa Mega",
@@ -4285,15 +4289,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_77",
     "name": "Crepe Mega Banoffe",
-    "classification": "Crepe Mega Doce",
-    "category": "Os Dulce de Leche",
+    "classification": "Crepes Doces Mega",
+    "category": "Crepes Doces Mega",
     "items": [
       {
         "ingredientName": "massa Mega",
@@ -4315,15 +4319,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_78",
     "name": "Crepe Mega Churros",
-    "classification": "Crepe Mega Doce",
-    "category": "Os Dulce de Leche",
+    "classification": "Crepes Doces Mega",
+    "category": "Crepes Doces Mega",
     "items": [
       {
         "ingredientName": "massa Mega",
@@ -4345,15 +4349,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_79",
     "name": "Crepe Mega Trembão",
-    "classification": "Crepe Mega Doce",
-    "category": "Os Dulce de Leche",
+    "classification": "Crepes Doces Mega",
+    "category": "Crepes Doces Mega",
     "items": [
       {
         "ingredientName": "massa Mega",
@@ -4375,15 +4379,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_80",
     "name": "Crepe Mega Tortura",
-    "classification": "Crepe Mega Doce",
-    "category": "Os Dulce de Leche",
+    "classification": "Crepes Doces Mega",
+    "category": "Crepes Doces Mega",
     "items": [
       {
         "ingredientName": "massa Mega",
@@ -4405,15 +4409,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_81",
     "name": "Crepe Mega Fissura",
-    "classification": "Crepe Mega Doce",
-    "category": "Os Dulce de Leche",
+    "classification": "Crepes Doces Mega",
+    "category": "Crepes Doces Mega",
     "items": [
       {
         "ingredientName": "massa Mega",
@@ -4435,15 +4439,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_82",
     "name": "Crepe Mega Palha Italiana",
-    "classification": "Crepe Mega Doce",
-    "category": "Os Raízes",
+    "classification": "Crepes Doces Mega",
+    "category": "Crepes Doces Mega",
     "items": [
       {
         "ingredientName": "massa Mega",
@@ -4465,15 +4469,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_83",
     "name": "Crepe Mega Torta Limão",
-    "classification": "Crepe Mega Doce",
-    "category": "Os Raízes",
+    "classification": "Crepes Doces Mega",
+    "category": "Crepes Doces Mega",
     "items": [
       {
         "ingredientName": "massa Mega",
@@ -4495,15 +4499,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_84",
     "name": "Crepe Mega Julieta",
-    "classification": "Crepe Mega Doce",
-    "category": "Os Raízes",
+    "classification": "Crepes Doces Mega",
+    "category": "Crepes Doces Mega",
     "items": [
       {
         "ingredientName": "massa Mega",
@@ -4525,15 +4529,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_85",
     "name": "Crepe Mega Nativo",
-    "classification": "Crepe Mega Doce",
-    "category": "Os Raízes",
+    "classification": "Crepes Doces Mega",
+    "category": "Crepes Doces Mega",
     "items": [
       {
         "ingredientName": "massa Mega",
@@ -4555,15 +4559,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_86",
     "name": "Crepe Mega Torta Abacaxi com Coco",
-    "classification": "Crepe Mega Doce",
-    "category": "Os Raízes",
+    "classification": "Crepes Doces Mega",
+    "category": "Crepes Doces Mega",
     "items": [
       {
         "ingredientName": "massa Mega",
@@ -4585,15 +4589,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_87",
     "name": "Crepe Mega Nutella",
-    "classification": "Crepe Mega Doce",
-    "category": "Os Nutellas",
+    "classification": "Crepes Doces Mega",
+    "category": "Crepes Doces Mega",
     "items": [
       {
         "ingredientName": "massa Mega",
@@ -4615,15 +4619,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_88",
     "name": "Crepe Mega Delirio",
-    "classification": "Crepe Mega Doce",
-    "category": "Os Nutellas",
+    "classification": "Crepes Doces Mega",
+    "category": "Crepes Doces Mega",
     "items": [
       {
         "ingredientName": "massa Mega",
@@ -4645,15 +4649,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_89",
     "name": "Crepe Mega Tentação",
-    "classification": "Crepe Mega Doce",
-    "category": "Os Nutellas",
+    "classification": "Crepes Doces Mega",
+    "category": "Crepes Doces Mega",
     "items": [
       {
         "ingredientName": "massa Mega",
@@ -4675,15 +4679,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_90",
     "name": "Crepe Mega É Quente",
-    "classification": "Crepe Mega Doce",
-    "category": "Os Nutellas",
+    "classification": "Crepes Doces Mega",
+    "category": "Crepes Doces Mega",
     "items": [
       {
         "ingredientName": "massa Mega",
@@ -4705,15 +4709,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_91",
     "name": "Crepe Mega Mix de Nuts",
-    "classification": "Crepe Mega Doce",
-    "category": "Os Nutellas",
+    "classification": "Crepes Doces Mega",
+    "category": "Crepes Doces Mega",
     "items": [
       {
         "ingredientName": "massa Mega",
@@ -4735,15 +4739,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_92",
     "name": "Crepe Midi Chocolate",
-    "classification": "Crepe Midi Doce",
-    "category": "Os Showcolates",
+    "classification": "Crepes Doces Midi",
+    "category": "Crepes Doces Midi",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -4765,15 +4769,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 27.0,
-    "ifoodPrice": 33.0,
+    "storePrice": 27,
+    "ifoodPrice": 33,
     "targetMarkup": 0
   },
   {
     "id": "prod_93",
     "name": "Crepe Midi Brigadeiro Branco",
-    "classification": "Crepe Midi Doce",
-    "category": "Os Showcolates",
+    "classification": "Crepes Doces Midi",
+    "category": "Crepes Doces Midi",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -4795,15 +4799,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 27.0,
-    "ifoodPrice": 33.0,
+    "storePrice": 27,
+    "ifoodPrice": 33,
     "targetMarkup": 0
   },
   {
     "id": "prod_94",
     "name": "Crepe Midi Casadinho",
-    "classification": "Crepe Midi Doce",
-    "category": "Os Showcolates",
+    "classification": "Crepes Doces Midi",
+    "category": "Crepes Doces Midi",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -4825,15 +4829,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 27.0,
-    "ifoodPrice": 33.0,
+    "storePrice": 27,
+    "ifoodPrice": 33,
     "targetMarkup": 0
   },
   {
     "id": "prod_95",
     "name": "Crepe Midi Morangolate",
-    "classification": "Crepe Midi Doce",
-    "category": "Os Showcolates",
+    "classification": "Crepes Doces Midi",
+    "category": "Crepes Doces Midi",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -4855,15 +4859,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 27.0,
-    "ifoodPrice": 33.0,
+    "storePrice": 27,
+    "ifoodPrice": 33,
     "targetMarkup": 0
   },
   {
     "id": "prod_96",
     "name": "Crepe Midi Ninguém Merece",
-    "classification": "Crepe Midi Doce",
-    "category": "Os Showcolates",
+    "classification": "Crepes Doces Midi",
+    "category": "Crepes Doces Midi",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -4885,15 +4889,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 27.0,
-    "ifoodPrice": 33.0,
+    "storePrice": 27,
+    "ifoodPrice": 33,
     "targetMarkup": 0
   },
   {
     "id": "prod_97",
     "name": "Crepe Midi Hawai",
-    "classification": "Crepe Midi Doce",
-    "category": "Os Showcolates",
+    "classification": "Crepes Doces Midi",
+    "category": "Crepes Doces Midi",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -4915,15 +4919,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 27.0,
-    "ifoodPrice": 33.0,
+    "storePrice": 27,
+    "ifoodPrice": 33,
     "targetMarkup": 0
   },
   {
     "id": "prod_98",
     "name": "Crepe Midi Martinica",
-    "classification": "Crepe Midi Doce",
-    "category": "Os Showcolates",
+    "classification": "Crepes Doces Midi",
+    "category": "Crepes Doces Midi",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -4945,15 +4949,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 27.0,
-    "ifoodPrice": 33.0,
+    "storePrice": 27,
+    "ifoodPrice": 33,
     "targetMarkup": 0
   },
   {
     "id": "prod_99",
     "name": "Crepe Midi Que Beleza",
-    "classification": "Crepe Midi Doce",
-    "category": "Os Showcolates",
+    "classification": "Crepes Doces Midi",
+    "category": "Crepes Doces Midi",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -4975,15 +4979,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 27.0,
-    "ifoodPrice": 33.0,
+    "storePrice": 27,
+    "ifoodPrice": 33,
     "targetMarkup": 0
   },
   {
     "id": "prod_100",
     "name": "Crepe Midi Banoffe",
-    "classification": "Crepe Midi Doce",
-    "category": "Os Dulce de Leche",
+    "classification": "Crepes Doces Midi",
+    "category": "Crepes Doces Midi",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -5005,15 +5009,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 27.0,
-    "ifoodPrice": 33.0,
+    "storePrice": 27,
+    "ifoodPrice": 33,
     "targetMarkup": 0
   },
   {
     "id": "prod_101",
     "name": "Crepe Midi Churros",
-    "classification": "Crepe Midi Doce",
-    "category": "Os Dulce de Leche",
+    "classification": "Crepes Doces Midi",
+    "category": "Crepes Doces Midi",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -5035,15 +5039,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 27.0,
-    "ifoodPrice": 33.0,
+    "storePrice": 27,
+    "ifoodPrice": 33,
     "targetMarkup": 0
   },
   {
     "id": "prod_102",
     "name": "Crepe Midi Trembão",
-    "classification": "Crepe Midi Doce",
-    "category": "Os Dulce de Leche",
+    "classification": "Crepes Doces Midi",
+    "category": "Crepes Doces Midi",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -5065,15 +5069,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 27.0,
-    "ifoodPrice": 33.0,
+    "storePrice": 27,
+    "ifoodPrice": 33,
     "targetMarkup": 0
   },
   {
     "id": "prod_103",
     "name": "Crepe Midi Tortura",
-    "classification": "Crepe Midi Doce",
-    "category": "Os Dulce de Leche",
+    "classification": "Crepes Doces Midi",
+    "category": "Crepes Doces Midi",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -5095,15 +5099,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 27.0,
-    "ifoodPrice": 33.0,
+    "storePrice": 27,
+    "ifoodPrice": 33,
     "targetMarkup": 0
   },
   {
     "id": "prod_104",
     "name": "Crepe Midi Fissura",
-    "classification": "Crepe Midi Doce",
-    "category": "Os Dulce de Leche",
+    "classification": "Crepes Doces Midi",
+    "category": "Crepes Doces Midi",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -5125,15 +5129,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 27.0,
-    "ifoodPrice": 33.0,
+    "storePrice": 27,
+    "ifoodPrice": 33,
     "targetMarkup": 0
   },
   {
     "id": "prod_105",
     "name": "Crepe Midi Palha Italiana",
-    "classification": "Crepe Midi Doce",
-    "category": "Os Raízes",
+    "classification": "Crepes Doces Midi",
+    "category": "Crepes Doces Midi",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -5155,15 +5159,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 27.0,
-    "ifoodPrice": 33.0,
+    "storePrice": 27,
+    "ifoodPrice": 33,
     "targetMarkup": 0
   },
   {
     "id": "prod_106",
     "name": "Crepe Midi Torta Limão",
-    "classification": "Crepe Midi Doce",
-    "category": "Os Raízes",
+    "classification": "Crepes Doces Midi",
+    "category": "Crepes Doces Midi",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -5185,15 +5189,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 27.0,
-    "ifoodPrice": 33.0,
+    "storePrice": 27,
+    "ifoodPrice": 33,
     "targetMarkup": 0
   },
   {
     "id": "prod_107",
     "name": "Crepe Midi Julieta",
-    "classification": "Crepe Midi Doce",
-    "category": "Os Raízes",
+    "classification": "Crepes Doces Midi",
+    "category": "Crepes Doces Midi",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -5215,15 +5219,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 27.0,
-    "ifoodPrice": 33.0,
+    "storePrice": 27,
+    "ifoodPrice": 33,
     "targetMarkup": 0
   },
   {
     "id": "prod_108",
     "name": "Crepe Midi Nativo",
-    "classification": "Crepe Midi Doce",
-    "category": "Os Raízes",
+    "classification": "Crepes Doces Midi",
+    "category": "Crepes Doces Midi",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -5245,15 +5249,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 27.0,
-    "ifoodPrice": 33.0,
+    "storePrice": 27,
+    "ifoodPrice": 33,
     "targetMarkup": 0
   },
   {
     "id": "prod_109",
     "name": "Crepe Midi Torta Abacaxi com Coco",
-    "classification": "Crepe Midi Doce",
-    "category": "Os Raízes",
+    "classification": "Crepes Doces Midi",
+    "category": "Crepes Doces Midi",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -5275,15 +5279,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 27.0,
-    "ifoodPrice": 33.0,
+    "storePrice": 27,
+    "ifoodPrice": 33,
     "targetMarkup": 0
   },
   {
     "id": "prod_110",
     "name": "Crepe Midi Delirio",
-    "classification": "Crepe Midi Doce",
-    "category": "Os Nutellas",
+    "classification": "Crepes Doces Midi",
+    "category": "Crepes Doces Midi",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -5305,15 +5309,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 27.0,
-    "ifoodPrice": 33.0,
+    "storePrice": 27,
+    "ifoodPrice": 33,
     "targetMarkup": 0
   },
   {
     "id": "prod_111",
     "name": "Crepe Midi Tentação",
-    "classification": "Crepe Midi Doce",
-    "category": "Os Nutellas",
+    "classification": "Crepes Doces Midi",
+    "category": "Crepes Doces Midi",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -5335,15 +5339,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 27.0,
-    "ifoodPrice": 33.0,
+    "storePrice": 27,
+    "ifoodPrice": 33,
     "targetMarkup": 0
   },
   {
     "id": "prod_112",
     "name": "Crepe Midi To Nem Aí",
-    "classification": "Crepe Midi Doce",
-    "category": "Os Nutellas",
+    "classification": "Crepes Doces Midi",
+    "category": "Crepes Doces Midi",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -5365,15 +5369,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 27.0,
-    "ifoodPrice": 33.0,
+    "storePrice": 27,
+    "ifoodPrice": 33,
     "targetMarkup": 0
   },
   {
     "id": "prod_113",
     "name": "Crepe Midi É Quente",
-    "classification": "Crepe Midi Doce",
-    "category": "Os Nutellas",
+    "classification": "Crepes Doces Midi",
+    "category": "Crepes Doces Midi",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -5395,15 +5399,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 27.0,
-    "ifoodPrice": 33.0,
+    "storePrice": 27,
+    "ifoodPrice": 33,
     "targetMarkup": 0
   },
   {
     "id": "prod_114",
     "name": "Crepe Midi Mix de Nuts",
-    "classification": "Crepe Midi Doce",
-    "category": "Os Nutellas",
+    "classification": "Crepes Doces Midi",
+    "category": "Crepes Doces Midi",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -5425,15 +5429,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 27.0,
-    "ifoodPrice": 33.0,
+    "storePrice": 27,
+    "ifoodPrice": 33,
     "targetMarkup": 0
   },
   {
     "id": "prod_115",
     "name": "Panquequinha Doce com Sorvete",
-    "classification": "Sobremesas",
-    "category": "Geral",
+    "classification": "Panquecas Doces",
+    "category": "Panquecas Doces",
     "items": [
       {
         "ingredientName": "Base da Receita",
@@ -5443,15 +5447,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_116",
     "name": "Panquequinha Doce de Leite com Banana",
-    "classification": "Sobremesas",
-    "category": "Geral",
+    "classification": "Panquecas Doces",
+    "category": "Panquecas Doces",
     "items": [
       {
         "ingredientName": "Base da Receita",
@@ -5461,15 +5465,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_117",
     "name": "Panquequinha Chocolate com Banana",
-    "classification": "Sobremesas",
-    "category": "Geral",
+    "classification": "Panquecas Doces",
+    "category": "Panquecas Doces",
     "items": [
       {
         "ingredientName": "Base da Receita",
@@ -5479,15 +5483,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_118",
     "name": "Panquequinha Doce de Leite",
-    "classification": "Sobremesas",
-    "category": "Geral",
+    "classification": "Panquecas Doces",
+    "category": "Panquecas Doces",
     "items": [
       {
         "ingredientName": "Base da Receita",
@@ -5497,15 +5501,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_119",
     "name": "Panquequinha Chocolate",
-    "classification": "Sobremesas",
-    "category": "Geral",
+    "classification": "Panquecas Doces",
+    "category": "Panquecas Doces",
     "items": [
       {
         "ingredientName": "Base da Receita",
@@ -5515,15 +5519,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_120",
     "name": "4 Panquecas de Frango",
-    "classification": "Panquecas",
-    "category": "Geral",
+    "classification": "Panquecas Salgadas",
+    "category": "Panquecas Salgadas",
     "items": [
       {
         "ingredientName": "Base da Receita",
@@ -5533,15 +5537,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_121",
     "name": "4 Panquecas Bolognesa",
-    "classification": "Panquecas",
-    "category": "Geral",
+    "classification": "Panquecas Salgadas",
+    "category": "Panquecas Salgadas",
     "items": [
       {
         "ingredientName": "Base da Receita",
@@ -5551,15 +5555,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_122",
     "name": "4 Panquecas Calabresa",
-    "classification": "Panquecas",
-    "category": "Geral",
+    "classification": "Panquecas Salgadas",
+    "category": "Panquecas Salgadas",
     "items": [
       {
         "ingredientName": "Base da Receita",
@@ -5569,15 +5573,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_123",
     "name": "4 Panquecas Camarão",
-    "classification": "Panquecas",
-    "category": "Geral",
+    "classification": "Panquecas Salgadas",
+    "category": "Panquecas Salgadas",
     "items": [
       {
         "ingredientName": "Base da Receita",
@@ -5587,15 +5591,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_124",
     "name": "4 Panquecas Marguerita",
-    "classification": "Panquecas",
-    "category": "Geral",
+    "classification": "Panquecas Salgadas",
+    "category": "Panquecas Salgadas",
     "items": [
       {
         "ingredientName": "Base da Receita",
@@ -5605,15 +5609,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_125",
     "name": "4 Panquecas Peito de Peru",
-    "classification": "Panquecas",
-    "category": "Geral",
+    "classification": "Panquecas Salgadas",
+    "category": "Panquecas Salgadas",
     "items": [
       {
         "ingredientName": "Base da Receita",
@@ -5623,15 +5627,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_126",
     "name": "Salada Inteira Verde com Mostarda",
-    "classification": "Saladas mega",
-    "category": "Saladas Tradicionais",
+    "classification": "Saladas Mega",
+    "category": "Saladas Mega",
     "items": [
       {
         "ingredientName": "Base da Receita",
@@ -5641,15 +5645,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_127",
     "name": "Salada Inteira Mista",
-    "classification": "Saladas mega",
-    "category": "Saladas Tradicionais",
+    "classification": "Saladas Mega",
+    "category": "Saladas Mega",
     "items": [
       {
         "ingredientName": "Base da Receita",
@@ -5659,15 +5663,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_128",
     "name": "Salada Inteira Caesar",
-    "classification": "Saladas mega",
-    "category": "Saladas Tradicionais",
+    "classification": "Saladas Mega",
+    "category": "Saladas Mega",
     "items": [
       {
         "ingredientName": "Base da Receita",
@@ -5677,15 +5681,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_129",
     "name": "Salada Inteira da Horta",
-    "classification": "Saladas mega",
-    "category": "Saladas Tradicionais",
+    "classification": "Saladas Mega",
+    "category": "Saladas Mega",
     "items": [
       {
         "ingredientName": "Base da Receita",
@@ -5695,15 +5699,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_130",
     "name": "Salada Inteira Frango Exotico",
-    "classification": "Saladas mega",
-    "category": "Saladas Tradicionais",
+    "classification": "Saladas Mega",
+    "category": "Saladas Mega",
     "items": [
       {
         "ingredientName": "Base da Receita",
@@ -5713,15 +5717,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_131",
     "name": "Salada Inteira Light",
-    "classification": "Saladas mega",
-    "category": "Saladas Tradicionais",
+    "classification": "Saladas Mega",
+    "category": "Saladas Mega",
     "items": [
       {
         "ingredientName": "Base da Receita",
@@ -5731,15 +5735,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_132",
     "name": "Salpicão",
-    "classification": "Saladas mega",
-    "category": "Saladas Tradicionais",
+    "classification": "Saladas Mega",
+    "category": "Saladas Mega",
     "items": [
       {
         "ingredientName": "Base da Receita",
@@ -5749,15 +5753,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_133",
-    "name": "Meia Salada Verde",
-    "classification": "Saladas midi",
-    "category": "Geral",
+    "name": "Meia Salada Verde com Mostarda",
+    "classification": "Saladas Midi",
+    "category": "Saladas Midi",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -5785,15 +5789,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 27.0,
-    "ifoodPrice": 33.0,
+    "storePrice": 27,
+    "ifoodPrice": 33,
     "targetMarkup": 0
   },
   {
     "id": "prod_134",
     "name": "Meia Salada Mista",
-    "classification": "Saladas midi",
-    "category": "Geral",
+    "classification": "Saladas Midi",
+    "category": "Saladas Midi",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -5821,15 +5825,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 27.0,
-    "ifoodPrice": 33.0,
+    "storePrice": 27,
+    "ifoodPrice": 33,
     "targetMarkup": 0
   },
   {
     "id": "prod_135",
     "name": "Meia Salada Caesar",
-    "classification": "Saladas midi",
-    "category": "Geral",
+    "classification": "Saladas Midi",
+    "category": "Saladas Midi",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -5857,15 +5861,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 27.0,
-    "ifoodPrice": 33.0,
+    "storePrice": 27,
+    "ifoodPrice": 33,
     "targetMarkup": 0
   },
   {
     "id": "prod_136",
     "name": "Meia Salada da Horta",
-    "classification": "Saladas midi",
-    "category": "Geral",
+    "classification": "Saladas Midi",
+    "category": "Saladas Midi",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -5893,15 +5897,123 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 27.0,
-    "ifoodPrice": 33.0,
+    "storePrice": 27,
+    "ifoodPrice": 33,
+    "targetMarkup": 0
+  },
+  {
+    "id": "prod_207",
+    "name": "Meia Salada Frango Exotico",
+    "classification": "Saladas Midi",
+    "category": "Saladas Midi",
+    "items": [
+      {
+        "ingredientName": "massa Midi",
+        "unit": "g",
+        "weight": 50,
+        "cost": 0.27
+      },
+      {
+        "ingredientName": "Muçarela",
+        "unit": "g",
+        "weight": 75,
+        "cost": 2.69
+      },
+      {
+        "ingredientName": "Presunto",
+        "unit": "g",
+        "weight": 75,
+        "cost": 1.49
+      },
+      {
+        "ingredientName": "Margarina com Salsa",
+        "unit": "g",
+        "weight": 8,
+        "cost": 0.08
+      }
+    ],
+    "packagingItems": [],
+    "storePrice": 27,
+    "ifoodPrice": 33,
+    "targetMarkup": 0
+  },
+  {
+    "id": "prod_208",
+    "name": "Meia Salada Light",
+    "classification": "Saladas Midi",
+    "category": "Saladas Midi",
+    "items": [
+      {
+        "ingredientName": "massa Midi",
+        "unit": "g",
+        "weight": 50,
+        "cost": 0.27
+      },
+      {
+        "ingredientName": "Muçarela",
+        "unit": "g",
+        "weight": 75,
+        "cost": 2.69
+      },
+      {
+        "ingredientName": "Presunto",
+        "unit": "g",
+        "weight": 75,
+        "cost": 1.49
+      },
+      {
+        "ingredientName": "Margarina com Salsa",
+        "unit": "g",
+        "weight": 8,
+        "cost": 0.08
+      }
+    ],
+    "packagingItems": [],
+    "storePrice": 27,
+    "ifoodPrice": 33,
+    "targetMarkup": 0
+  },
+  {
+    "id": "prod_209",
+    "name": "Meio Salpicão",
+    "classification": "Saladas Midi",
+    "category": "Saladas Midi",
+    "items": [
+      {
+        "ingredientName": "massa Midi",
+        "unit": "g",
+        "weight": 50,
+        "cost": 0.27
+      },
+      {
+        "ingredientName": "Muçarela",
+        "unit": "g",
+        "weight": 75,
+        "cost": 2.69
+      },
+      {
+        "ingredientName": "Presunto",
+        "unit": "g",
+        "weight": 75,
+        "cost": 1.49
+      },
+      {
+        "ingredientName": "Margarina com Salsa",
+        "unit": "g",
+        "weight": 8,
+        "cost": 0.08
+      }
+    ],
+    "packagingItems": [],
+    "storePrice": 27,
+    "ifoodPrice": 33,
     "targetMarkup": 0
   },
   {
     "id": "prod_137",
     "name": "Wrap Peru, Minas e Rucula",
     "classification": "Wraps",
-    "category": "Geral",
+    "category": "Wraps",
     "items": [
       {
         "ingredientName": "Base da Receita",
@@ -5911,15 +6023,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_138",
     "name": "Wrap Frango Caesar",
     "classification": "Wraps",
-    "category": "Geral",
+    "category": "Wraps",
     "items": [
       {
         "ingredientName": "Base da Receita",
@@ -5929,15 +6041,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_139",
     "name": "Wrap Frango ao Curry",
     "classification": "Wraps",
-    "category": "Geral",
+    "category": "Wraps",
     "items": [
       {
         "ingredientName": "Base da Receita",
@@ -5947,21 +6059,21 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_140",
     "name": "Tapioca Ovo Mexido",
     "classification": "Tapiocas",
-    "category": "Geral",
+    "category": "Tapiocas",
     "items": [
       {
         "ingredientName": "GOMA TAPIOCA",
         "unit": "g",
         "weight": 100,
-        "cost": 1.0
+        "cost": 1
       },
       {
         "ingredientName": "Recheio Doce / Salgado",
@@ -5971,21 +6083,21 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_141",
     "name": "Tapioca Ovo Mexido Bacon",
     "classification": "Tapiocas",
-    "category": "Geral",
+    "category": "Tapiocas",
     "items": [
       {
         "ingredientName": "GOMA TAPIOCA",
         "unit": "g",
         "weight": 100,
-        "cost": 1.0
+        "cost": 1
       },
       {
         "ingredientName": "Recheio Doce / Salgado",
@@ -5995,21 +6107,21 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_142",
     "name": "Tapioca Frango com Catupiry e Alho Poró",
     "classification": "Tapiocas",
-    "category": "Geral",
+    "category": "Tapiocas",
     "items": [
       {
         "ingredientName": "GOMA TAPIOCA",
         "unit": "g",
         "weight": 100,
-        "cost": 1.0
+        "cost": 1
       },
       {
         "ingredientName": "RECHEIO DE FRANGO",
@@ -6025,21 +6137,21 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_143",
     "name": "Tapioca Queijo com Presunto Tomate e Oregano",
     "classification": "Tapiocas",
-    "category": "Geral",
+    "category": "Tapiocas",
     "items": [
       {
         "ingredientName": "GOMA TAPIOCA",
         "unit": "g",
         "weight": 100,
-        "cost": 1.0
+        "cost": 1
       },
       {
         "ingredientName": "Muçarela",
@@ -6051,25 +6163,25 @@ export const INITIAL_PRODUCTS: Product[] = [
         "ingredientName": "Presunto",
         "unit": "g",
         "weight": 50,
-        "cost": 1.0
+        "cost": 1
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_144",
     "name": "Tapioca Calabresa com Queijo e Oregano",
     "classification": "Tapiocas",
-    "category": "Geral",
+    "category": "Tapiocas",
     "items": [
       {
         "ingredientName": "GOMA TAPIOCA",
         "unit": "g",
         "weight": 100,
-        "cost": 1.0
+        "cost": 1
       },
       {
         "ingredientName": "Muçarela",
@@ -6081,25 +6193,25 @@ export const INITIAL_PRODUCTS: Product[] = [
         "ingredientName": "Presunto",
         "unit": "g",
         "weight": 50,
-        "cost": 1.0
+        "cost": 1
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_145",
     "name": "Tapioca Carne Seca com Catupiry e Cebola",
     "classification": "Tapiocas",
-    "category": "Geral",
+    "category": "Tapiocas",
     "items": [
       {
         "ingredientName": "GOMA TAPIOCA",
         "unit": "g",
         "weight": 100,
-        "cost": 1.0
+        "cost": 1
       },
       {
         "ingredientName": "Recheio Doce / Salgado",
@@ -6109,21 +6221,21 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_146",
     "name": "Tapioca Peito de Peru, Minas e Manjericão",
     "classification": "Tapiocas",
-    "category": "Geral",
+    "category": "Tapiocas",
     "items": [
       {
         "ingredientName": "GOMA TAPIOCA",
         "unit": "g",
         "weight": 100,
-        "cost": 1.0
+        "cost": 1
       },
       {
         "ingredientName": "Recheio Doce / Salgado",
@@ -6133,21 +6245,21 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_147",
     "name": "Tapioca Mucarela, Tomate, Bacon e Manjericão",
     "classification": "Tapiocas",
-    "category": "Geral",
+    "category": "Tapiocas",
     "items": [
       {
         "ingredientName": "GOMA TAPIOCA",
         "unit": "g",
         "weight": 100,
-        "cost": 1.0
+        "cost": 1
       },
       {
         "ingredientName": "Recheio Doce / Salgado",
@@ -6157,21 +6269,21 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_148",
     "name": "Tapioca Camarão com Catupiry",
     "classification": "Tapiocas",
-    "category": "Geral",
+    "category": "Tapiocas",
     "items": [
       {
         "ingredientName": "GOMA TAPIOCA",
         "unit": "g",
         "weight": 100,
-        "cost": 1.0
+        "cost": 1
       },
       {
         "ingredientName": "Recheio Doce / Salgado",
@@ -6181,21 +6293,21 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_149",
     "name": "Tapioca Banana Muçarela Açucar e Canela",
     "classification": "Tapiocas",
-    "category": "Geral",
+    "category": "Tapiocas",
     "items": [
       {
         "ingredientName": "GOMA TAPIOCA",
         "unit": "g",
         "weight": 100,
-        "cost": 1.0
+        "cost": 1
       },
       {
         "ingredientName": "Recheio Doce / Salgado",
@@ -6205,21 +6317,21 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_150",
     "name": "Tapioca Goiabada com Catupiry",
     "classification": "Tapiocas",
-    "category": "Geral",
+    "category": "Tapiocas",
     "items": [
       {
         "ingredientName": "GOMA TAPIOCA",
         "unit": "g",
         "weight": 100,
-        "cost": 1.0
+        "cost": 1
       },
       {
         "ingredientName": "Recheio Doce / Salgado",
@@ -6229,21 +6341,21 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_151",
     "name": "Tapioca Coco com Leite Condensado",
     "classification": "Tapiocas",
-    "category": "Geral",
+    "category": "Tapiocas",
     "items": [
       {
         "ingredientName": "GOMA TAPIOCA",
         "unit": "g",
         "weight": 100,
-        "cost": 1.0
+        "cost": 1
       },
       {
         "ingredientName": "Recheio Doce / Salgado",
@@ -6253,21 +6365,21 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_152",
     "name": "Tapioca Doce de Leite com Banana",
     "classification": "Tapiocas",
-    "category": "Geral",
+    "category": "Tapiocas",
     "items": [
       {
         "ingredientName": "GOMA TAPIOCA",
         "unit": "g",
         "weight": 100,
-        "cost": 1.0
+        "cost": 1
       },
       {
         "ingredientName": "Recheio Doce / Salgado",
@@ -6277,21 +6389,21 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_153",
     "name": "Tapioca Nutella com Morangos",
     "classification": "Tapiocas",
-    "category": "Geral",
+    "category": "Tapiocas",
     "items": [
       {
         "ingredientName": "GOMA TAPIOCA",
         "unit": "g",
         "weight": 100,
-        "cost": 1.0
+        "cost": 1
       },
       {
         "ingredientName": "Recheio Doce / Salgado",
@@ -6301,15 +6413,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 34.0,
-    "ifoodPrice": 42.0,
+    "storePrice": 34,
+    "ifoodPrice": 42,
     "targetMarkup": 0
   },
   {
     "id": "prod_154",
     "name": "Crepe em Dobro Mega Frango com Catupiry",
-    "classification": "Classicos Mega em Dobro",
-    "category": "Geral",
+    "classification": "Combo Mega em Dobro",
+    "category": "Combo Mega em Dobro",
     "items": [
       {
         "ingredientName": "massa Mega",
@@ -6337,15 +6449,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 52.0,
-    "ifoodPrice": 62.0,
+    "storePrice": 52,
+    "ifoodPrice": 62,
     "targetMarkup": 0
   },
   {
     "id": "prod_155",
     "name": "Crepe em Dobro Mega Peito de Peru com Minas",
-    "classification": "Classicos Mega em Dobro",
-    "category": "Geral",
+    "classification": "Combo Mega em Dobro",
+    "category": "Combo Mega em Dobro",
     "items": [
       {
         "ingredientName": "massa Mega",
@@ -6373,15 +6485,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 52.0,
-    "ifoodPrice": 62.0,
+    "storePrice": 52,
+    "ifoodPrice": 62,
     "targetMarkup": 0
   },
   {
     "id": "prod_156",
     "name": "Crepe em Dobro Mega Calabresa, Muçarela e Cebola",
-    "classification": "Classicos Mega em Dobro",
-    "category": "Geral",
+    "classification": "Combo Mega em Dobro",
+    "category": "Combo Mega em Dobro",
     "items": [
       {
         "ingredientName": "massa Mega",
@@ -6393,7 +6505,7 @@ export const INITIAL_PRODUCTS: Product[] = [
         "ingredientName": "Calabresa Especial",
         "unit": "g",
         "weight": 100,
-        "cost": 3.0
+        "cost": 3
       },
       {
         "ingredientName": "Muçarela",
@@ -6415,15 +6527,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 52.0,
-    "ifoodPrice": 62.0,
+    "storePrice": 52,
+    "ifoodPrice": 62,
     "targetMarkup": 0
   },
   {
     "id": "prod_157",
     "name": "Crepe em Dobro Mega Queijo com Presunto Tomate e Oregano",
-    "classification": "Classicos Mega em Dobro",
-    "category": "Geral",
+    "classification": "Combo Mega em Dobro",
+    "category": "Combo Mega em Dobro",
     "items": [
       {
         "ingredientName": "massa Mega",
@@ -6451,15 +6563,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 52.0,
-    "ifoodPrice": 62.0,
+    "storePrice": 52,
+    "ifoodPrice": 62,
     "targetMarkup": 0
   },
   {
     "id": "prod_158",
     "name": "Crepe Midi Especial Crepe Doce em Dobro",
-    "classification": "Classicos midi em Dobro",
-    "category": "Geral",
+    "classification": "Combo Midi em Dobro",
+    "category": "Combo Midi em Dobro",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -6481,15 +6593,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 52.0,
-    "ifoodPrice": 62.0,
+    "storePrice": 52,
+    "ifoodPrice": 62,
     "targetMarkup": 0
   },
   {
     "id": "prod_159",
     "name": "Crepe Midi Classicos em Dobro",
-    "classification": "Classicos midi em Dobro",
-    "category": "Geral",
+    "classification": "Combo Midi em Dobro",
+    "category": "Combo Midi em Dobro",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -6517,15 +6629,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 52.0,
-    "ifoodPrice": 62.0,
+    "storePrice": 52,
+    "ifoodPrice": 62,
     "targetMarkup": 0
   },
   {
     "id": "prod_160",
     "name": "Crepe Midi Especiais de Frango em Dobro",
-    "classification": "Classicos midi em Dobro",
-    "category": "Geral",
+    "classification": "Combo Midi em Dobro",
+    "category": "Combo Midi em Dobro",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -6553,15 +6665,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 52.0,
-    "ifoodPrice": 62.0,
+    "storePrice": 52,
+    "ifoodPrice": 62,
     "targetMarkup": 0
   },
   {
     "id": "prod_161",
     "name": "Crepe Midi Sabores Autenticos em Dobro",
-    "classification": "Classicos midi em Dobro",
-    "category": "Geral",
+    "classification": "Combo Midi em Dobro",
+    "category": "Combo Midi em Dobro",
     "items": [
       {
         "ingredientName": "massa Midi",
@@ -6589,15 +6701,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 52.0,
-    "ifoodPrice": 62.0,
+    "storePrice": 52,
+    "ifoodPrice": 62,
     "targetMarkup": 0
   },
   {
     "id": "prod_162",
     "name": "Crepe Mega 4 Queijos + Sobremesa",
     "classification": "Combos com Sobremesa",
-    "category": "Geral",
+    "category": "Combos com Sobremesa",
     "items": [
       {
         "ingredientName": "Base da Receita",
@@ -6607,15 +6719,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 52.0,
-    "ifoodPrice": 62.0,
+    "storePrice": 52,
+    "ifoodPrice": 62,
     "targetMarkup": 0
   },
   {
     "id": "prod_163",
     "name": "Crepe Mega Atum + Sobremesa",
     "classification": "Combos com Sobremesa",
-    "category": "Geral",
+    "category": "Combos com Sobremesa",
     "items": [
       {
         "ingredientName": "Base da Receita",
@@ -6625,15 +6737,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 52.0,
-    "ifoodPrice": 62.0,
+    "storePrice": 52,
+    "ifoodPrice": 62,
     "targetMarkup": 0
   },
   {
     "id": "prod_164",
     "name": "Crepe Mega Camarão Catupiry + Sobremesa",
     "classification": "Combos com Sobremesa",
-    "category": "Geral",
+    "category": "Combos com Sobremesa",
     "items": [
       {
         "ingredientName": "Base da Receita",
@@ -6643,15 +6755,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 52.0,
-    "ifoodPrice": 62.0,
+    "storePrice": 52,
+    "ifoodPrice": 62,
     "targetMarkup": 0
   },
   {
     "id": "prod_165",
     "name": "Crepe Mega Carne Seca + Sobremesa",
     "classification": "Combos com Sobremesa",
-    "category": "Geral",
+    "category": "Combos com Sobremesa",
     "items": [
       {
         "ingredientName": "Base da Receita",
@@ -6661,15 +6773,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 52.0,
-    "ifoodPrice": 62.0,
+    "storePrice": 52,
+    "ifoodPrice": 62,
     "targetMarkup": 0
   },
   {
     "id": "prod_166",
     "name": "Crepe Mega Frango com Creme de Queijos + Sobremesa",
     "classification": "Combos com Sobremesa",
-    "category": "Geral",
+    "category": "Combos com Sobremesa",
     "items": [
       {
         "ingredientName": "Base da Receita",
@@ -6679,15 +6791,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 52.0,
-    "ifoodPrice": 62.0,
+    "storePrice": 52,
+    "ifoodPrice": 62,
     "targetMarkup": 0
   },
   {
     "id": "prod_167",
     "name": "Crepe Mega Lasagna de Carne, Queijo e Presunto + Sobremesa",
     "classification": "Combos com Sobremesa",
-    "category": "Geral",
+    "category": "Combos com Sobremesa",
     "items": [
       {
         "ingredientName": "Base da Receita",
@@ -6697,15 +6809,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 52.0,
-    "ifoodPrice": 62.0,
+    "storePrice": 52,
+    "ifoodPrice": 62,
     "targetMarkup": 0
   },
   {
     "id": "prod_168",
     "name": "Crepe Mega Palmito, Minas, Tomate e Cebola + Sobremesa",
     "classification": "Combos com Sobremesa",
-    "category": "Geral",
+    "category": "Combos com Sobremesa",
     "items": [
       {
         "ingredientName": "Base da Receita",
@@ -6715,15 +6827,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 52.0,
-    "ifoodPrice": 62.0,
+    "storePrice": 52,
+    "ifoodPrice": 62,
     "targetMarkup": 0
   },
   {
     "id": "prod_169",
     "name": "Crepe Mega Queijo com Presunto + Sobremesa",
     "classification": "Combos com Sobremesa",
-    "category": "Geral",
+    "category": "Combos com Sobremesa",
     "items": [
       {
         "ingredientName": "Base da Receita",
@@ -6733,15 +6845,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 52.0,
-    "ifoodPrice": 62.0,
+    "storePrice": 52,
+    "ifoodPrice": 62,
     "targetMarkup": 0
   },
   {
     "id": "prod_170",
     "name": "Crepe Mega Calabresa com Mucarela e Cebola + Sobremesa",
     "classification": "Combos com Sobremesa",
-    "category": "Geral",
+    "category": "Combos com Sobremesa",
     "items": [
       {
         "ingredientName": "Base da Receita",
@@ -6751,15 +6863,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 52.0,
-    "ifoodPrice": 62.0,
+    "storePrice": 52,
+    "ifoodPrice": 62,
     "targetMarkup": 0
   },
   {
     "id": "prod_171",
     "name": "Crepe Mega Peito de Peru com Minas + Sobremesa",
     "classification": "Combos com Sobremesa",
-    "category": "Geral",
+    "category": "Combos com Sobremesa",
     "items": [
       {
         "ingredientName": "Base da Receita",
@@ -6769,15 +6881,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 52.0,
-    "ifoodPrice": 62.0,
+    "storePrice": 52,
+    "ifoodPrice": 62,
     "targetMarkup": 0
   },
   {
     "id": "prod_172",
     "name": "Crepe Mega Bacon, Muçarela, Tomate e Manjericão + Sobremesa",
     "classification": "Combos com Sobremesa",
-    "category": "Geral",
+    "category": "Combos com Sobremesa",
     "items": [
       {
         "ingredientName": "Base da Receita",
@@ -6787,15 +6899,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 52.0,
-    "ifoodPrice": 62.0,
+    "storePrice": 52,
+    "ifoodPrice": 62,
     "targetMarkup": 0
   },
   {
     "id": "prod_173",
     "name": "Crepe Mega Frango ao Molho Branco e Gorgonzola + Sobremesa",
     "classification": "Combos com Sobremesa",
-    "category": "Geral",
+    "category": "Combos com Sobremesa",
     "items": [
       {
         "ingredientName": "Base da Receita",
@@ -6805,15 +6917,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 52.0,
-    "ifoodPrice": 62.0,
+    "storePrice": 52,
+    "ifoodPrice": 62,
     "targetMarkup": 0
   },
   {
     "id": "prod_174",
     "name": "Crepe Mega Frango com Bacon e Catupiry + Sobremesa",
     "classification": "Combos com Sobremesa",
-    "category": "Geral",
+    "category": "Combos com Sobremesa",
     "items": [
       {
         "ingredientName": "Base da Receita",
@@ -6823,15 +6935,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 52.0,
-    "ifoodPrice": 62.0,
+    "storePrice": 52,
+    "ifoodPrice": 62,
     "targetMarkup": 0
   },
   {
     "id": "prod_175",
     "name": "Crepe Mega Frango com Catupiry + Sobremesa",
     "classification": "Combos com Sobremesa",
-    "category": "Geral",
+    "category": "Combos com Sobremesa",
     "items": [
       {
         "ingredientName": "Base da Receita",
@@ -6841,15 +6953,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 52.0,
-    "ifoodPrice": 62.0,
+    "storePrice": 52,
+    "ifoodPrice": 62,
     "targetMarkup": 0
   },
   {
     "id": "prod_176",
     "name": "Crepe Mega Frango ao Curry + Sobremesa",
     "classification": "Combos com Sobremesa",
-    "category": "Geral",
+    "category": "Combos com Sobremesa",
     "items": [
       {
         "ingredientName": "Base da Receita",
@@ -6859,15 +6971,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 52.0,
-    "ifoodPrice": 62.0,
+    "storePrice": 52,
+    "ifoodPrice": 62,
     "targetMarkup": 0
   },
   {
     "id": "prod_177",
     "name": "Crepe Mega Frango com Catupiry + Nutella com Morangos",
     "classification": "Combos com Sobremesa",
-    "category": "Geral",
+    "category": "Combos com Sobremesa",
     "items": [
       {
         "ingredientName": "Base da Receita",
@@ -6877,15 +6989,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 52.0,
-    "ifoodPrice": 62.0,
+    "storePrice": 52,
+    "ifoodPrice": 62,
     "targetMarkup": 0
   },
   {
     "id": "prod_178",
     "name": "Crepe Mega 4 Queijos + Meia Salada",
     "classification": "Combos com Salada",
-    "category": "Geral",
+    "category": "Combos com Salada",
     "items": [
       {
         "ingredientName": "Base da Receita",
@@ -6895,15 +7007,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 52.0,
-    "ifoodPrice": 62.0,
+    "storePrice": 52,
+    "ifoodPrice": 62,
     "targetMarkup": 0
   },
   {
     "id": "prod_179",
     "name": "Crepe Mega Camarão Catupiry + Meia Salada",
     "classification": "Combos com Salada",
-    "category": "Geral",
+    "category": "Combos com Salada",
     "items": [
       {
         "ingredientName": "Base da Receita",
@@ -6913,15 +7025,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 52.0,
-    "ifoodPrice": 62.0,
+    "storePrice": 52,
+    "ifoodPrice": 62,
     "targetMarkup": 0
   },
   {
     "id": "prod_180",
     "name": "Crepe Mega Frango com Creme de Queijos + Meia Salada",
     "classification": "Combos com Salada",
-    "category": "Geral",
+    "category": "Combos com Salada",
     "items": [
       {
         "ingredientName": "Base da Receita",
@@ -6931,15 +7043,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 52.0,
-    "ifoodPrice": 62.0,
+    "storePrice": 52,
+    "ifoodPrice": 62,
     "targetMarkup": 0
   },
   {
     "id": "prod_181",
     "name": "Crepe Mega Frango com Molho Branco e Gorgonzola + Meia Salada",
     "classification": "Combos com Salada",
-    "category": "Geral",
+    "category": "Combos com Salada",
     "items": [
       {
         "ingredientName": "Base da Receita",
@@ -6949,15 +7061,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 52.0,
-    "ifoodPrice": 62.0,
+    "storePrice": 52,
+    "ifoodPrice": 62,
     "targetMarkup": 0
   },
   {
     "id": "prod_182",
     "name": "Crepe Mega Carne Seca com Catupiry + Meia Salada",
     "classification": "Combos com Salada",
-    "category": "Geral",
+    "category": "Combos com Salada",
     "items": [
       {
         "ingredientName": "Base da Receita",
@@ -6967,15 +7079,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 52.0,
-    "ifoodPrice": 62.0,
+    "storePrice": 52,
+    "ifoodPrice": 62,
     "targetMarkup": 0
   },
   {
     "id": "prod_183",
     "name": "Crepe Mega Bacon, Muçarela, Tomate e Manjeticão + Meia Salada",
     "classification": "Combos com Salada",
-    "category": "Geral",
+    "category": "Combos com Salada",
     "items": [
       {
         "ingredientName": "Base da Receita",
@@ -6985,15 +7097,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 52.0,
-    "ifoodPrice": 62.0,
+    "storePrice": 52,
+    "ifoodPrice": 62,
     "targetMarkup": 0
   },
   {
     "id": "prod_184",
     "name": "Crepe Mega Frango com Bacon e Catupiry + Meia Salada",
     "classification": "Combos com Salada",
-    "category": "Geral",
+    "category": "Combos com Salada",
     "items": [
       {
         "ingredientName": "Base da Receita",
@@ -7003,15 +7115,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 52.0,
-    "ifoodPrice": 62.0,
+    "storePrice": 52,
+    "ifoodPrice": 62,
     "targetMarkup": 0
   },
   {
     "id": "prod_185",
     "name": "Crepe Mega Queijo com Presunto + Meia Salada",
     "classification": "Combos com Salada",
-    "category": "Geral",
+    "category": "Combos com Salada",
     "items": [
       {
         "ingredientName": "Base da Receita",
@@ -7021,15 +7133,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 52.0,
-    "ifoodPrice": 62.0,
+    "storePrice": 52,
+    "ifoodPrice": 62,
     "targetMarkup": 0
   },
   {
     "id": "prod_186",
     "name": "Crepe Mega Frango ao Curry + Meia Salada",
     "classification": "Combos com Salada",
-    "category": "Geral",
+    "category": "Combos com Salada",
     "items": [
       {
         "ingredientName": "Base da Receita",
@@ -7039,15 +7151,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 52.0,
-    "ifoodPrice": 62.0,
+    "storePrice": 52,
+    "ifoodPrice": 62,
     "targetMarkup": 0
   },
   {
     "id": "prod_187",
     "name": "Crepe Mega Lasagna de Carne + Meia Salada",
     "classification": "Combos com Salada",
-    "category": "Geral",
+    "category": "Combos com Salada",
     "items": [
       {
         "ingredientName": "Base da Receita",
@@ -7057,15 +7169,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 52.0,
-    "ifoodPrice": 62.0,
+    "storePrice": 52,
+    "ifoodPrice": 62,
     "targetMarkup": 0
   },
   {
     "id": "prod_188",
     "name": "Crepe Mega Atum + Meia Salada",
     "classification": "Combos com Salada",
-    "category": "Geral",
+    "category": "Combos com Salada",
     "items": [
       {
         "ingredientName": "Base da Receita",
@@ -7075,15 +7187,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 52.0,
-    "ifoodPrice": 62.0,
+    "storePrice": 52,
+    "ifoodPrice": 62,
     "targetMarkup": 0
   },
   {
     "id": "prod_189",
     "name": "Crepe Mega Calabresa com Muçarela e Cebola + Meia Salada",
     "classification": "Combos com Salada",
-    "category": "Geral",
+    "category": "Combos com Salada",
     "items": [
       {
         "ingredientName": "Base da Receita",
@@ -7093,15 +7205,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 52.0,
-    "ifoodPrice": 62.0,
+    "storePrice": 52,
+    "ifoodPrice": 62,
     "targetMarkup": 0
   },
   {
     "id": "prod_190",
     "name": "Crepe Mega Minas, Alho Poró, Tomate, Cebola e Manjericão + Meia Salada",
     "classification": "Combos com Salada",
-    "category": "Geral",
+    "category": "Combos com Salada",
     "items": [
       {
         "ingredientName": "Base da Receita",
@@ -7111,15 +7223,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 52.0,
-    "ifoodPrice": 62.0,
+    "storePrice": 52,
+    "ifoodPrice": 62,
     "targetMarkup": 0
   },
   {
     "id": "prod_191",
     "name": "Crepe Mega Peito de Peru com Minas + Meia Salada",
     "classification": "Combos com Salada",
-    "category": "Geral",
+    "category": "Combos com Salada",
     "items": [
       {
         "ingredientName": "Base da Receita",
@@ -7129,15 +7241,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 52.0,
-    "ifoodPrice": 62.0,
+    "storePrice": 52,
+    "ifoodPrice": 62,
     "targetMarkup": 0
   },
   {
     "id": "prod_192",
     "name": "Crepe Mega Frango com Catupiry + Meia Salada",
     "classification": "Combos com Salada",
-    "category": "Geral",
+    "category": "Combos com Salada",
     "items": [
       {
         "ingredientName": "Base da Receita",
@@ -7147,33 +7259,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 52.0,
-    "ifoodPrice": 62.0,
-    "targetMarkup": 0
-  },
-  {
-    "id": "prod_193",
-    "name": "Mate da casa",
-    "classification": "Bebidas",
-    "category": "Geral",
-    "items": [
-      {
-        "ingredientName": "Mate da casa",
-        "unit": "un",
-        "weight": 1,
-        "cost": 3.5
-      }
-    ],
-    "packagingItems": [],
-    "storePrice": 8.0,
-    "ifoodPrice": 10.0,
+    "storePrice": 52,
+    "ifoodPrice": 62,
     "targetMarkup": 0
   },
   {
     "id": "prod_194",
     "name": "Coca Cola",
     "classification": "Bebidas",
-    "category": "Geral",
+    "category": "Bebidas",
     "items": [
       {
         "ingredientName": "Coca Cola",
@@ -7183,15 +7277,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 8.0,
-    "ifoodPrice": 10.0,
+    "storePrice": 8,
+    "ifoodPrice": 10,
     "targetMarkup": 0
   },
   {
     "id": "prod_195",
     "name": "Coca Zero",
     "classification": "Bebidas",
-    "category": "Geral",
+    "category": "Bebidas",
     "items": [
       {
         "ingredientName": "Coca Zero",
@@ -7201,15 +7295,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 8.0,
-    "ifoodPrice": 10.0,
+    "storePrice": 8,
+    "ifoodPrice": 10,
     "targetMarkup": 0
   },
   {
     "id": "prod_196",
     "name": "Fanta",
     "classification": "Bebidas",
-    "category": "Geral",
+    "category": "Bebidas",
     "items": [
       {
         "ingredientName": "Fanta",
@@ -7219,15 +7313,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 8.0,
-    "ifoodPrice": 10.0,
+    "storePrice": 8,
+    "ifoodPrice": 10,
     "targetMarkup": 0
   },
   {
     "id": "prod_197",
     "name": "Agua sem Gas",
     "classification": "Bebidas",
-    "category": "Geral",
+    "category": "Bebidas",
     "items": [
       {
         "ingredientName": "Agua sem Gas",
@@ -7237,15 +7331,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 8.0,
-    "ifoodPrice": 10.0,
+    "storePrice": 8,
+    "ifoodPrice": 10,
     "targetMarkup": 0
   },
   {
     "id": "prod_198",
     "name": "Agua com gas",
     "classification": "Bebidas",
-    "category": "Geral",
+    "category": "Bebidas",
     "items": [
       {
         "ingredientName": "Agua com gas",
@@ -7255,15 +7349,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 8.0,
-    "ifoodPrice": 10.0,
+    "storePrice": 8,
+    "ifoodPrice": 10,
     "targetMarkup": 0
   },
   {
     "id": "prod_199",
     "name": "Schweppes",
     "classification": "Bebidas",
-    "category": "Geral",
+    "category": "Bebidas",
     "items": [
       {
         "ingredientName": "Schweppes",
@@ -7273,15 +7367,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 8.0,
-    "ifoodPrice": 10.0,
+    "storePrice": 8,
+    "ifoodPrice": 10,
     "targetMarkup": 0
   },
   {
     "id": "prod_200",
     "name": "Del Vale",
     "classification": "Bebidas",
-    "category": "Geral",
+    "category": "Bebidas",
     "items": [
       {
         "ingredientName": "Del Vale",
@@ -7291,15 +7385,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 8.0,
-    "ifoodPrice": 10.0,
+    "storePrice": 8,
+    "ifoodPrice": 10,
     "targetMarkup": 0
   },
   {
     "id": "prod_201",
     "name": "Guarana Natural",
     "classification": "Bebidas",
-    "category": "Geral",
+    "category": "Bebidas",
     "items": [
       {
         "ingredientName": "Guarana Natural",
@@ -7309,15 +7403,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 8.0,
-    "ifoodPrice": 10.0,
+    "storePrice": 8,
+    "ifoodPrice": 10,
     "targetMarkup": 0
   },
   {
     "id": "prod_202",
     "name": "Mates da Casa 300 ml",
     "classification": "Bebidas",
-    "category": "Geral",
+    "category": "Bebidas",
     "items": [
       {
         "ingredientName": "Mates da Casa 300 ml",
@@ -7327,15 +7421,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 8.0,
-    "ifoodPrice": 10.0,
+    "storePrice": 8,
+    "ifoodPrice": 10,
     "targetMarkup": 0
   },
   {
     "id": "prod_203",
     "name": "Mates da Casa 500 ml",
     "classification": "Bebidas",
-    "category": "Geral",
+    "category": "Bebidas",
     "items": [
       {
         "ingredientName": "Mates da Casa 500 ml",
@@ -7345,15 +7439,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 8.0,
-    "ifoodPrice": 10.0,
+    "storePrice": 8,
+    "ifoodPrice": 10,
     "targetMarkup": 0
   },
   {
     "id": "prod_204",
     "name": "Agua de coco",
     "classification": "Bebidas",
-    "category": "Geral",
+    "category": "Bebidas",
     "items": [
       {
         "ingredientName": "Agua de coco",
@@ -7363,15 +7457,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 8.0,
-    "ifoodPrice": 10.0,
+    "storePrice": 8,
+    "ifoodPrice": 10,
     "targetMarkup": 0
   },
   {
     "id": "prod_205",
     "name": "Sprite Limonetto",
     "classification": "Bebidas",
-    "category": "Geral",
+    "category": "Bebidas",
     "items": [
       {
         "ingredientName": "Sprite Limonetto",
@@ -7381,15 +7475,15 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 8.0,
-    "ifoodPrice": 10.0,
+    "storePrice": 8,
+    "ifoodPrice": 10,
     "targetMarkup": 0
   },
   {
     "id": "prod_206",
     "name": "Ice Tea",
     "classification": "Bebidas",
-    "category": "Geral",
+    "category": "Bebidas",
     "items": [
       {
         "ingredientName": "Ice Tea",
@@ -7399,8 +7493,8 @@ export const INITIAL_PRODUCTS: Product[] = [
       }
     ],
     "packagingItems": [],
-    "storePrice": 8.0,
-    "ifoodPrice": 10.0,
+    "storePrice": 8,
+    "ifoodPrice": 10,
     "targetMarkup": 0
   }
 ];

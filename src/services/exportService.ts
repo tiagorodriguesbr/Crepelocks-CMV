@@ -1,18 +1,27 @@
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
-import { Product, Ingredient } from '../data/initialData';
+import { Product, Ingredient, SubRecipe } from '../data/initialData';
 import { MarkupConfig, calculateProductPricing } from './storage';
 
 export function exportToExcel(
   products: Product[],
   ingredients: Ingredient[],
-  markupConfig: MarkupConfig
+  markupConfig: MarkupConfig,
+  subRecipes: SubRecipe[] = []
 ) {
   const wb = XLSX.utils.book_new();
 
   // 1. Tabela Precificação Loja Física
   const storePricingData = products.map((p) => {
-    const m = calculateProductPricing(p, ingredients, 'store', markupConfig);
+    const m = calculateProductPricing(
+      p,
+      ingredients,
+      'store',
+      markupConfig,
+      undefined,
+      subRecipes,
+      products
+    );
     return {
       'Classificação': p.classification,
       'Categoria': p.category,
@@ -22,6 +31,7 @@ export function exportToExcel(
       'Markup Aplicado': `${m.markupAplicado}x`,
       'Sugestão de Preço (R$)': m.sugestaoPreco,
       'CMV Sugestão (%)': `${m.cmvSugestao}%`,
+      'Desconto Combo (R$)': m.descontoValor,
       'Tabela Preço Loja (R$)': m.tabelaPreco,
       'CMV Tabela Loja (%)': `${m.cmvTabela}%`,
     };
@@ -31,7 +41,15 @@ export function exportToExcel(
 
   // 2. Tabela Precificação Delivery (iFood)
   const deliveryPricingData = products.map((p) => {
-    const m = calculateProductPricing(p, ingredients, 'delivery', markupConfig);
+    const m = calculateProductPricing(
+      p,
+      ingredients,
+      'delivery',
+      markupConfig,
+      undefined,
+      subRecipes,
+      products
+    );
     return {
       'Classificação': p.classification,
       'Categoria': p.category,
@@ -41,6 +59,7 @@ export function exportToExcel(
       'Markup Aplicado': `${m.markupAplicado}x`,
       'Sugestão de Preço (R$)': m.sugestaoPreco,
       'CMV Sugestão (%)': `${m.cmvSugestao}%`,
+      'Desconto Combo (R$)': m.descontoValor,
       'Tabela Preço iFood (R$)': m.tabelaPreco,
       'CMV Tabela iFood (%)': `${m.cmvTabela}%`,
     };
@@ -56,6 +75,7 @@ export function exportToExcel(
         'Produto': p.name,
         'Classificação': p.classification,
         'Categoria': p.category,
+        'Tipo Item': item.itemType === 'product' || item.productId ? 'Produto' : 'Insumo / Receita',
         'Ficha Técnica': item.channel === 'delivery' ? 'Delivery' : item.channel === 'loja' ? 'Loja Padrão' : item.channel === 'express' ? 'Express' : 'Todas as Fichas',
         'Ingrediente': item.ingredientName,
         'Quantidade': item.weight,
@@ -121,7 +141,8 @@ export function exportToExcel(
 export function exportToPDF(
   products: Product[],
   ingredients: Ingredient[],
-  markupConfig: MarkupConfig
+  markupConfig: MarkupConfig,
+  subRecipes: SubRecipe[] = []
 ) {
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
 
@@ -170,8 +191,24 @@ export function exportToPDF(
   const pageLimit = 185;
 
   products.slice(0, 24).forEach((p, idx) => {
-    const lojaM = calculateProductPricing(p, ingredients, 'store', markupConfig);
-    const delivM = calculateProductPricing(p, ingredients, 'delivery', markupConfig);
+    const lojaM = calculateProductPricing(
+      p,
+      ingredients,
+      'store',
+      markupConfig,
+      undefined,
+      subRecipes,
+      products
+    );
+    const delivM = calculateProductPricing(
+      p,
+      ingredients,
+      'delivery',
+      markupConfig,
+      undefined,
+      subRecipes,
+      products
+    );
 
     if (idx % 2 === 1) {
       doc.setFillColor(248, 250, 252);

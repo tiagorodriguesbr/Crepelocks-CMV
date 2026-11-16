@@ -10,10 +10,10 @@ import {
   doesRecipeItemApplyToChannel,
   getProductItemsForChannel,
   materializeExpressRecipeItems,
+  wouldCreateProductCycle,
 } from '../services/storage';
 import { ConfirmModal } from './ConfirmModal';
 import {
-  BookOpen,
   Search,
   Plus,
   Trash2,
@@ -23,14 +23,12 @@ import {
   Store,
   Truck,
   Zap,
-  PenTool,
   ChevronRight,
   Filter,
-  DollarSign,
   Layers,
-  ArrowLeft,
-  Sparkles,
   Tag,
+  Package,
+  Percent,
 } from 'lucide-react';
 
 interface RecipesViewProps {
@@ -88,8 +86,7 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
   // Modal for new recipe
   const [isCreatingNew, setIsCreatingNew] = useState(false);
   const [newProdName, setNewProdName] = useState('');
-  const [newProdClass, setNewProdClass] = useState(categories[0] || 'Crepe Mega');
-  const [newProdCat, setNewProdCat] = useState('');
+  const [newProdClass, setNewProdClass] = useState(categories[0] || DEFAULT_CATEGORIES[0]);
 
   // Unsaved changes & generic confirm modal state
   const [hasUnsavedRecipeChanges, setHasUnsavedRecipeChanges] = useState<boolean>(false);
@@ -103,40 +100,58 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
     onConfirm: () => void;
   } | null>(null);
 
-  // Unique classifications and categories available
+  // Unique classifications in store category order (no legacy sub-tags)
   const classifications = useMemo(() => {
-    const set = new Set<string>(categories && categories.length > 0 ? categories : DEFAULT_CATEGORIES);
+    const base = categories && categories.length > 0 ? categories : DEFAULT_CATEGORIES;
+    const list: string[] = [];
+    const seen = new Set<string>();
+    for (const c of base) {
+      const trimmed = (c || '').trim();
+      const lower = trimmed.toLowerCase();
+      if (!trimmed || seen.has(lower)) continue;
+      seen.add(lower);
+      list.push(trimmed);
+    }
     products.forEach((p) => {
-      if (p.classification) set.add(p.classification);
-      if (p.category) set.add(p.category);
+      const cls = (p.classification || '').trim();
+      const lower = cls.toLowerCase();
+      if (cls && !seen.has(lower)) {
+        seen.add(lower);
+        list.push(cls);
+      }
     });
-    return Array.from(set).sort();
+    return list;
   }, [products, categories]);
 
   // Filter products by classification & search (Express mirrors Loja Padrão catalog)
   const filteredProducts = useMemo(() => {
     return products.filter((p) => {
-
       const matchSearch =
         p.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        (p.category && p.category.toLowerCase().includes(searchTerm.toLowerCase())) ||
         (p.classification && p.classification.toLowerCase().includes(searchTerm.toLowerCase()));
 
       const matchClass =
         selectedClassification === 'all' ||
-        p.classification === selectedClassification ||
-        p.category === selectedClassification;
+        (p.classification || '').trim().toLowerCase() === selectedClassification.toLowerCase();
 
       return matchSearch && matchClass;
     });
   }, [products, activeFichaTab, searchTerm, selectedClassification]);
 
-  // Helper unificado: usa sempre o núcleo único de cálculo (Sub-receitas > Base de Custos)
+  // Helper unificado: usa sempre o núcleo único de cálculo (Produtos > Sub-receitas > Base de Custos)
   const resolveItemData = (item: RecipeItem) => {
-    const resolved = resolveRecipeItemUnitCost(item, ingredients, subRecipes);
+    const channelParam: 'delivery' | 'store' | 'express' =
+      activeFichaTab === 'loja' ? 'store' : activeFichaTab;
+    const resolved = resolveRecipeItemUnitCost(item, ingredients, subRecipes, undefined, {
+      products,
+      markupConfig,
+      channel: channelParam,
+      visitedProductIds: selectedProduct ? new Set([selectedProduct.id]) : undefined,
+    });
     return {
       ing: resolved.ing,
       sub: resolved.sub,
+      prod: resolved.prod,
       unitCost: resolved.unitCost,
       lossMultiplier: resolved.lossMultiplier,
       matchedId: resolved.matchedId,
@@ -155,7 +170,8 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
         'store',
         markupConfig,
         undefined,
-        subRecipes
+        subRecipes,
+        products
       ),
       delivery: calculateProductPricing(
         selectedProduct,
@@ -163,7 +179,8 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
         'delivery',
         markupConfig,
         undefined,
-        subRecipes
+        subRecipes,
+        products
       ),
       express: calculateProductPricing(
         selectedProduct,
@@ -171,10 +188,11 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
         'express',
         markupConfig,
         undefined,
-        subRecipes
+        subRecipes,
+        products
       ),
     };
-  }, [selectedProduct, ingredients, markupConfig, subRecipes]);
+  }, [selectedProduct, ingredients, markupConfig, subRecipes, products]);
 
   const activeMetrics = useMemo(() => {
     if (!currentMetrics) return null;
@@ -348,13 +366,35 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
     });
   };
 
-  // Add ingredient modal state (select from existing Base de Custos or Cálculo de Receitas)
+  // Add item modal state (Base de Custos, Cálculo de Receitas ou Produtos/Combos)
   const [isSelectAddOpen, setIsSelectAddOpen] = useState(false);
-  const [selectedSourceType, setSelectedSourceType] = useState<'ingredient' | 'subrecipe'>('ingredient');
+  const [selectedSourceType, setSelectedSourceType] = useState<'ingredient' | 'subrecipe' | 'product'>('ingredient');
   const [selectedItemId, setSelectedItemId] = useState('');
+  const [itemPickerSearch, setItemPickerSearch] = useState('');
   const [selectedWeight, setSelectedWeight] = useState<number>(50);
   const [selectedItemChannel, setSelectedItemChannel] = useState<'all' | 'loja' | 'delivery' | 'express'>('all');
   const [filterRecipeByActiveFicha, setFilterRecipeByActiveFicha] = useState<boolean>(true);
+
+  const selectableProducts = useMemo(() => {
+    if (!selectedProduct) return [];
+    return products.filter(
+      (p) => !wouldCreateProductCycle(selectedProduct.id, p.id, products)
+    );
+  }, [products, selectedProduct]);
+
+  const handleComboDiscountChange = (
+    discountType: 'percent' | 'fixed',
+    discountValue: number
+  ) => {
+    if (!selectedProduct || !canEdit) return;
+    const cleanVal = Math.max(0, Number(discountValue) || 0);
+    setSelectedProduct({
+      ...selectedProduct,
+      comboDiscountType: discountType,
+      comboDiscountValue: cleanVal,
+    });
+    setHasUnsavedRecipeChanges(true);
+  };
 
   // Handle direct channel edit in recipe row with confirmation
   const handleItemChannelChange = (itemIdx: number, newChannel: 'all' | 'loja' | 'delivery' | 'express') => {
@@ -406,23 +446,49 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
       if (ing.isSubRecipe && ing.subRecipeId) {
         resolvedId = ing.subRecipeId;
       }
-    } else {
+    } else if (selectedSourceType === 'subrecipe') {
       const sub = subRecipes.find((s) => s.id === selectedItemId);
       if (!sub) return;
       itemName = sub.name;
       itemUnit = normalizeRecipeUnit(sub.unit);
       resolvedId = sub.id;
+    } else {
+      const prod = products.find((p) => p.id === selectedItemId);
+      if (!prod) return;
+      itemName = prod.name;
+      itemUnit = 'un';
+      resolvedId = prod.id;
     }
+
+    const activeChanParam: 'delivery' | 'store' | 'express' =
+      selectedItemChannel === 'all'
+        ? activeFichaTab === 'loja'
+          ? 'store'
+          : activeFichaTab
+        : selectedItemChannel === 'loja'
+        ? 'store'
+        : selectedItemChannel;
 
     const resolved = resolveRecipeItemUnitCost(
       {
         ingredientId: resolvedId,
+        productId: selectedSourceType === 'product' ? resolvedId : undefined,
+        itemType: selectedSourceType,
         ingredientName: itemName,
         weight: selectedWeight,
         unit: itemUnit,
       },
       ingredients,
-      subRecipes
+      subRecipes,
+      undefined,
+      selectedSourceType === 'product'
+        ? {
+            products,
+            markupConfig,
+            channel: activeChanParam,
+            visitedProductIds: new Set([selectedProduct.id]),
+          }
+        : undefined
     );
 
     const newItem: RecipeItem = {
@@ -432,6 +498,11 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
       unit: resolved.unit || itemUnit,
       cost: resolved.calculatedCost,
       channel: selectedItemChannel,
+      ...(selectedSourceType === 'product'
+        ? { itemType: 'product' as const, productId: resolvedId }
+        : selectedSourceType === 'subrecipe'
+        ? { itemType: 'subrecipe' as const }
+        : { itemType: 'ingredient' as const }),
     };
 
     let baseItems = [...selectedProduct.items];
@@ -451,7 +522,8 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
     onUpdateProduct(updated);
     setIsSelectAddOpen(false);
     setSelectedItemId('');
-    setSelectedWeight(50);
+    setItemPickerSearch('');
+    setSelectedWeight(selectedSourceType === 'product' ? 1 : 50);
     setSelectedItemChannel('all');
     setHasUnsavedRecipeChanges(false);
   };
@@ -463,7 +535,6 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
 
     const prodName = newProdName.trim();
     const prodClass = newProdClass;
-    const prodCat = newProdCat.trim() || prodClass;
 
     setIsCreatingNew(false);
 
@@ -478,7 +549,7 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
           id: `prod_${Date.now()}`,
           name: prodName,
           classification: prodClass,
-          category: prodCat,
+          category: prodClass,
           items: [],
           packagingItems: [],
           storePrice: 38,
@@ -575,49 +646,108 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
         )}
       </div>
 
-      {/* Filter and Search Bar across full width */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 shadow-xs flex flex-col sm:flex-row items-center justify-between gap-3">
-        <div className="relative flex-1 w-full sm:w-auto">
-          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input
-            type="text"
-            placeholder="Buscar produto ou crepe..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-9 pr-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-red-500"
-          />
-        </div>
-
-        <div className="flex items-center gap-2 w-full sm:w-auto">
-          <Filter className="w-4 h-4 text-slate-400 shrink-0" />
-          <select
-            value={selectedClassification}
-            onChange={(e) => setSelectedClassification(e.target.value)}
-            className="w-full sm:w-64 px-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-700 dark:text-slate-300 focus:outline-none focus:border-red-500 cursor-pointer"
-          >
-            <option value="all">Todas as Categorias ({filteredProducts.length})</option>
-            {classifications.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
+      {/* Filter, Search Bar and Spacious Multi-Line Categories Grid */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xs space-y-4">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              placeholder="Buscar produto, crepe ou combo..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="w-full pl-10 pr-4 py-2.5 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-red-500"
+            />
+          </div>
 
           {onOpenCategoryManager && (
             <button
               type="button"
               onClick={onOpenCategoryManager}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition shadow-xs cursor-pointer shrink-0"
-              title="Gerenciar Categorias"
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 text-xs font-bold rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 transition shadow-xs cursor-pointer whitespace-nowrap shrink-0"
+              title="Criar, renomear e excluir categorias"
             >
-              <Tag className="w-3.5 h-3.5 text-amber-500" />
-              <span>Categorias</span>
+              <Plus className="w-3.5 h-3.5" />
+              <span>Nova Categoria</span>
             </button>
           )}
         </div>
+
+        {/* Spacious Multi-Line Category Grid */}
+        <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              <Filter className="w-3.5 h-3.5 text-red-500" />
+              <span>Categorias ({classifications.length})</span>
+            </div>
+            {onOpenCategoryManager && (
+              <button
+                type="button"
+                onClick={onOpenCategoryManager}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-amber-700 dark:text-amber-400 hover:underline cursor-pointer"
+              >
+                <Tag className="w-3.5 h-3.5" />
+                <span>Gerenciar / Renomear Categorias</span>
+              </button>
+            )}
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setSelectedClassification('all')}
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-[13px] font-semibold transition border cursor-pointer whitespace-nowrap ${
+                selectedClassification === 'all'
+                  ? 'bg-slate-900 text-white border-slate-900 dark:bg-slate-100 dark:text-slate-900 dark:border-slate-100 shadow-xs'
+                  : 'bg-slate-50 dark:bg-slate-800/70 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
+            >
+              <span>Todas as Categorias</span>
+              <span
+                className={`px-1.5 py-0.5 rounded-md font-mono text-[11px] tabular-nums ${
+                  selectedClassification === 'all'
+                    ? 'bg-white/20 dark:bg-slate-900/15'
+                    : 'bg-slate-200/80 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                {products.length}
+              </span>
+            </button>
+
+            {classifications.map((cl) => {
+              const count = products.filter(
+                (p) => (p.classification || '').trim().toLowerCase() === cl.toLowerCase()
+              ).length;
+              const isSelected = selectedClassification === cl;
+              return (
+                <button
+                  type="button"
+                  key={cl}
+                  onClick={() => setSelectedClassification(cl)}
+                  className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-[13px] font-semibold transition border cursor-pointer whitespace-nowrap ${
+                    isSelected
+                      ? 'bg-red-600 text-white border-red-600 shadow-xs'
+                      : 'bg-slate-50 dark:bg-slate-800/70 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <span>{cl}</span>
+                  <span
+                    className={`px-1.5 py-0.5 rounded-md font-mono text-[11px] tabular-nums ${
+                      isSelected
+                        ? 'bg-white/20 text-white'
+                        : 'bg-slate-200/80 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    {count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
       </div>
 
-      {/* Landscape Full-Width Table (Matching the user's uploaded style image) */}
+      {/* Landscape Full-Width Table */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xs">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm border-collapse">
@@ -629,8 +759,8 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
                 <th className="py-4 px-4 text-right">
                   {activeFichaTab === 'delivery' ? 'Embalagem delivery' : 'Embalagem salão'}
                 </th>
-                <th className="py-4 px-4 text-right">Preço atual*</th>
-                <th className="py-4 px-6 text-center">CMV estimado</th>
+                <th className="py-4 px-4 text-right">Preço venda*</th>
+                <th className="py-4 px-6 text-center">CMV real</th>
                 <th className="py-4 px-4 text-center w-24">Composição</th>
               </tr>
             </thead>
@@ -653,7 +783,8 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
                       : 'store',
                     markupConfig,
                     undefined,
-                    subRecipes
+                    subRecipes,
+                    products
                   );
 
                   const cmvColor =
@@ -663,12 +794,23 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
                       ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-900/50'
                       : 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-400 border-rose-200 dark:border-rose-900/50';
 
+                  const childProductsCount = p.items.filter(
+                    (it) => it.itemType === 'product' || !!it.productId
+                  ).length;
+
                   return (
                     <tr
                       key={p.id}
                       onClick={() => {
                         setSelectedProduct(
-                          recalculateProductItemsCost(p, ingredients, subRecipes)
+                          recalculateProductItemsCost(
+                            p,
+                            ingredients,
+                            subRecipes,
+                            products,
+                            markupConfig,
+                            activeFichaTab === 'loja' ? 'store' : activeFichaTab
+                          )
                         );
                         setIsEditingRecipeName(false);
                         setHasUnsavedRecipeChanges(false);
@@ -677,40 +819,58 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
                     >
                       {/* Produto */}
                       <td className="py-4 px-6 font-bold text-slate-900 dark:text-slate-100 group-hover:text-red-600 dark:group-hover:text-red-400 transition-colors">
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 flex-wrap">
                           <span>{p.name}</span>
                           <span className="text-[10px] text-slate-400 font-normal">
-                            ({getProductItemsForChannel(p, activeFichaTab).length} insumos)
+                            ({getProductItemsForChannel(p, activeFichaTab).length} itens)
                           </span>
+                          {childProductsCount > 0 && (
+                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800/60">
+                              Combo · {childProductsCount} prod.
+                            </span>
+                          )}
                         </div>
                       </td>
 
                       {/* Categoria Badge */}
                       <td className="py-4 px-4">
                         <span className="text-xs px-2.5 py-1 rounded-full font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200/60 dark:border-slate-700/60">
-                          {p.classification} &bull; {p.category}
+                          {p.classification}
                         </span>
                       </td>
 
                       {/* Custo insumos */}
-                      <td className="py-4 px-4 text-right font-mono text-slate-600 dark:text-slate-300">
+                      <td className="py-4 px-4 text-right font-mono tabular-nums text-slate-600 dark:text-slate-300">
                         R$ {pMetrics.custoInsumos.toFixed(2)}
                       </td>
 
                       {/* Embalagem delivery */}
-                      <td className="py-4 px-4 text-right font-mono text-slate-600 dark:text-slate-300">
+                      <td className="py-4 px-4 text-right font-mono tabular-nums text-slate-600 dark:text-slate-300">
                         R$ {pMetrics.custoKitViagem.toFixed(2)}
                       </td>
 
                       {/* Preço atual* */}
-                      <td className="py-4 px-4 text-right font-mono font-black text-slate-900 dark:text-slate-100 text-base">
-                        R$ {pMetrics.tabelaPreco.toFixed(2)}
+                      <td className="py-4 px-4 text-right font-mono tabular-nums">
+                        {pMetrics.descontoValor > 0 ? (
+                          <div className="flex flex-col items-end">
+                            <span className="text-[11px] line-through text-slate-400">
+                              R$ {pMetrics.precoCheioTabela.toFixed(2)}
+                            </span>
+                            <span className="font-black text-emerald-600 dark:text-emerald-400 text-base">
+                              R$ {pMetrics.tabelaPreco.toFixed(2)}
+                            </span>
+                          </div>
+                        ) : (
+                          <span className="font-black text-slate-900 dark:text-slate-100 text-base">
+                            R$ {pMetrics.tabelaPreco.toFixed(2)}
+                          </span>
+                        )}
                       </td>
 
                       {/* CMV estimado */}
                       <td className="py-4 px-6 text-center">
                         <span
-                          className={`inline-block px-2.5 py-0.5 rounded-md font-mono font-bold text-xs border ${cmvColor}`}
+                          className={`inline-block px-2.5 py-0.5 rounded-md font-mono font-bold text-xs border tabular-nums ${cmvColor}`}
                         >
                           {pMetrics.cmvTabela.toFixed(1)}%
                         </span>
@@ -748,7 +908,6 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
                   <span className="text-xs px-2.5 py-0.5 rounded-full font-bold uppercase bg-red-100 dark:bg-red-950/60 text-red-800 dark:text-red-300">
                     {selectedProduct.classification}
                   </span>
-                  <span className="text-xs text-slate-400">&bull; {selectedProduct.category}</span>
                 </div>
 
                 {isEditingRecipeName ? (
@@ -816,42 +975,136 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
               </div>
             </div>
 
-            {/* Technical Cost Summary KPIs */}
+            {/* Technical Cost Summary KPIs & Combo Discount Bar */}
             {activeMetrics && (
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 py-4 border-b border-slate-200 dark:border-slate-800 shrink-0">
-                <div className="p-3 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-800">
-                  <div className="text-[10px] uppercase font-bold text-slate-400">
-                    Custo Insumos ({activeFichaTab === 'delivery' ? 'Delivery' : activeFichaTab === 'express' ? 'Express' : 'Loja Padrão'})
+              <div className="py-4 border-b border-slate-200 dark:border-slate-800 shrink-0 space-y-3">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div className="p-3 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-800">
+                    <div className="text-[10px] uppercase font-bold text-slate-400">
+                      Custo Insumos ({activeFichaTab === 'delivery' ? 'Delivery' : activeFichaTab === 'express' ? 'Express' : 'Loja Padrão'})
+                    </div>
+                    <div className="text-base font-extrabold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
+                      R$ {activeMetrics.custoInsumos.toFixed(2)}
+                    </div>
                   </div>
-                  <div className="text-base font-extrabold font-mono text-slate-900 dark:text-slate-100 mt-0.5">
-                    R$ {activeMetrics.custoInsumos.toFixed(2)}
+
+                  <div className="p-3 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-800">
+                    <div className="text-[10px] uppercase font-bold text-slate-400">
+                      {activeFichaTab === 'delivery' ? 'Embalagem Delivery' : 'Embalagem Salão / Padrão'}
+                    </div>
+                    <div className="text-base font-extrabold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
+                      R$ {activeMetrics.custoKitViagem.toFixed(2)}
+                    </div>
+                  </div>
+
+                  <div className="p-3 bg-amber-50 dark:bg-amber-950/20 rounded-xl border border-amber-200 dark:border-amber-900/40">
+                    <div className="text-[10px] uppercase font-bold text-amber-800 dark:text-amber-300">
+                      Preço Venda ({activeFichaTab === 'delivery' ? 'Delivery' : activeFichaTab === 'express' ? 'Express' : 'Loja'})
+                    </div>
+                    <div className="flex items-baseline gap-2 mt-0.5">
+                      <span className="text-base font-extrabold font-mono tabular-nums text-amber-700 dark:text-amber-400">
+                        R$ {activeMetrics.tabelaPreco.toFixed(2)}
+                      </span>
+                      {activeMetrics.descontoValor > 0 && (
+                        <span className="text-[11px] font-mono line-through text-slate-400">
+                          R$ {activeMetrics.precoCheioTabela.toFixed(2)}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="p-3 bg-emerald-50 dark:bg-emerald-950/20 rounded-xl border border-emerald-200 dark:border-emerald-900/40">
+                    <div className="text-[10px] uppercase font-bold text-emerald-800 dark:text-emerald-300">
+                      CMV Real Recalculado
+                    </div>
+                    <div
+                      className={`text-base font-extrabold font-mono tabular-nums mt-0.5 ${
+                        activeMetrics.cmvTabela > 30
+                          ? 'text-rose-600 dark:text-rose-400'
+                          : 'text-emerald-700 dark:text-emerald-300'
+                      }`}
+                    >
+                      {activeMetrics.cmvTabela.toFixed(1)}%
+                    </div>
                   </div>
                 </div>
 
-                <div className="p-3 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-800">
-                  <div className="text-[10px] uppercase font-bold text-slate-400">
-                    {activeFichaTab === 'delivery' ? 'Embalagem Delivery' : 'Embalagem Salão / Padrão'}
+                {/* Desconto Manual do Combo (% ou R$) */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/20 border border-indigo-200/80 dark:border-indigo-900/40">
+                  <div className="flex items-center gap-2 text-xs font-bold text-indigo-900 dark:text-indigo-200">
+                    <Percent className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                    <span>Desconto Manual (Combo / Promoção):</span>
                   </div>
-                  <div className="text-base font-extrabold font-mono text-slate-900 dark:text-slate-100 mt-0.5">
-                    R$ {activeMetrics.custoKitViagem.toFixed(2)}
-                  </div>
-                </div>
 
-                <div className="p-3 bg-amber-50 dark:bg-amber-950/20 rounded-xl border border-amber-200 dark:border-amber-900/40">
-                  <div className="text-[10px] uppercase font-bold text-amber-800 dark:text-amber-300">
-                    Preço Tabela ({activeFichaTab === 'delivery' ? 'Delivery' : 'Loja / Express'})
-                  </div>
-                  <div className="text-base font-extrabold font-mono text-amber-700 dark:text-amber-400 mt-0.5">
-                    R$ {activeMetrics.tabelaPreco.toFixed(2)}
-                  </div>
-                </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="inline-flex rounded-lg overflow-hidden border border-indigo-300 dark:border-indigo-700 text-xs font-bold">
+                      <button
+                        type="button"
+                        disabled={!canEdit}
+                        onClick={() =>
+                          handleComboDiscountChange(
+                            'percent',
+                            selectedProduct.comboDiscountValue || 0
+                          )
+                        }
+                        className={`px-2.5 py-1 cursor-pointer transition ${
+                          (selectedProduct.comboDiscountType || 'percent') === 'percent'
+                            ? 'bg-indigo-600 text-white'
+                            : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        % Porcentagem
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!canEdit}
+                        onClick={() =>
+                          handleComboDiscountChange(
+                            'fixed',
+                            selectedProduct.comboDiscountValue || 0
+                          )
+                        }
+                        className={`px-2.5 py-1 cursor-pointer transition ${
+                          selectedProduct.comboDiscountType === 'fixed'
+                            ? 'bg-indigo-600 text-white'
+                            : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        R$ Valor Fixo
+                      </button>
+                    </div>
 
-                <div className="p-3 bg-emerald-50 dark:bg-emerald-950/20 rounded-xl border border-emerald-200 dark:border-emerald-900/40">
-                  <div className="text-[10px] uppercase font-bold text-emerald-800 dark:text-emerald-300">
-                    CMV Estimado
-                  </div>
-                  <div className="text-base font-extrabold font-mono text-emerald-700 dark:text-emerald-300 mt-0.5">
-                    {activeMetrics.cmvTabela.toFixed(1)}%
+                    <input
+                      type="number"
+                      min="0"
+                      step={selectedProduct.comboDiscountType === 'fixed' ? '0.50' : '1'}
+                      disabled={!canEdit}
+                      value={selectedProduct.comboDiscountValue ?? 0}
+                      onChange={(e) =>
+                        handleComboDiscountChange(
+                          selectedProduct.comboDiscountType || 'percent',
+                          parseFloat(e.target.value) || 0
+                        )
+                      }
+                      className="w-24 px-2.5 py-1 text-right text-xs font-mono font-bold bg-white dark:bg-slate-900 border border-indigo-300 dark:border-indigo-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                    />
+
+                    {activeMetrics.descontoValor > 0 && (
+                      <div className="flex items-center gap-2 text-xs font-mono">
+                        <span className="text-indigo-700 dark:text-indigo-300 font-bold">
+                          -R$ {activeMetrics.descontoValor.toFixed(2)}
+                        </span>
+                        {canEdit && (
+                          <button
+                            type="button"
+                            onClick={() => handleComboDiscountChange('percent', 0)}
+                            className="text-[11px] font-sans font-semibold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
+                          >
+                            Remover
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
@@ -862,7 +1115,7 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div className="flex items-center gap-3">
                   <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                    Composição da Receita ({getProductItemsForChannel(selectedProduct, activeFichaTab).length} insumos)
+                    Composição da Receita ({getProductItemsForChannel(selectedProduct, activeFichaTab).length} itens)
                   </h4>
                   <label className="inline-flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 cursor-pointer select-none">
                     <input
@@ -882,34 +1135,37 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
                     onClick={() => {
                       setIsSelectAddOpen(!isSelectAddOpen);
                       setSelectedItemChannel(activeFichaTab);
+                      setItemPickerSearch('');
                     }}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white transition shadow-xs cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
-                    <span>Adicionar Insumo Existente</span>
+                    <span>Adicionar Insumo / Produto</span>
                   </button>
                 )}
               </div>
 
-              {/* Add Existing Item Form (Puxando de Base de Custos ou Cálculo de Receitas) */}
+              {/* Add Existing Item Form (Base de Custos, Cálculo de Receitas ou Produtos para Combos) */}
               {isSelectAddOpen && (
                 <form
                   onSubmit={handleAddExistingItem}
                   className="bg-slate-50 dark:bg-slate-950 border border-emerald-500/50 p-4 rounded-xl space-y-3.5 animate-in fade-in"
                 >
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2">
                     <span className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
                       <Layers className="w-3.5 h-3.5 text-emerald-500" />
                       <span>Selecionar da Base para {selectedProduct.name}</span>
                     </span>
 
-                    {/* Source Toggle: Base de Custos vs Cálculo de Receitas */}
-                    <div className="flex items-center gap-1 bg-white dark:bg-slate-900 p-1 rounded-lg border border-slate-200 dark:border-slate-800 text-xs">
+                    {/* Source Toggle: Base de Custos vs Cálculo de Receitas vs Produtos */}
+                    <div className="flex flex-wrap items-center gap-1 bg-white dark:bg-slate-900 p-1 rounded-lg border border-slate-200 dark:border-slate-800 text-xs">
                       <button
                         type="button"
                         onClick={() => {
                           setSelectedSourceType('ingredient');
                           setSelectedItemId('');
+                          setSelectedWeight(50);
+                          setItemPickerSearch('');
                         }}
                         className={`px-2.5 py-1 rounded font-bold transition cursor-pointer ${
                           selectedSourceType === 'ingredient'
@@ -924,6 +1180,8 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
                         onClick={() => {
                           setSelectedSourceType('subrecipe');
                           setSelectedItemId('');
+                          setSelectedWeight(50);
+                          setItemPickerSearch('');
                         }}
                         className={`px-2.5 py-1 rounded font-bold transition cursor-pointer ${
                           selectedSourceType === 'subrecipe'
@@ -933,7 +1191,42 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
                       >
                         Cálculo de Receitas ({subRecipes.length})
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedSourceType('product');
+                          setSelectedItemId('');
+                          setSelectedWeight(1);
+                          setItemPickerSearch('');
+                        }}
+                        className={`px-2.5 py-1 rounded font-bold transition cursor-pointer flex items-center gap-1 ${
+                          selectedSourceType === 'product'
+                            ? 'bg-indigo-600 text-white'
+                            : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-100'
+                        }`}
+                      >
+                        <Package className="w-3 h-3" />
+                        <span>Produtos ({selectableProducts.length})</span>
+                      </button>
                     </div>
+                  </div>
+
+                  {/* Quick filter for the picker dropdown */}
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                    <input
+                      type="text"
+                      value={itemPickerSearch}
+                      onChange={(e) => setItemPickerSearch(e.target.value)}
+                      placeholder={
+                        selectedSourceType === 'product'
+                          ? 'Filtrar produto pelo nome (ex: Frango com Catupiry, Chocolate)...'
+                          : selectedSourceType === 'subrecipe'
+                          ? 'Filtrar receita base / recheio...'
+                          : 'Filtrar insumo da base de custos...'
+                      }
+                      className="w-full pl-8 pr-3 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                    />
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
@@ -941,7 +1234,9 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
                       <label className="block text-[11px] font-semibold text-slate-500 mb-1">
                         {selectedSourceType === 'ingredient'
                           ? 'Escolha o Insumo da Base de Custos'
-                          : 'Escolha a Receita Base / Recheio Próprio'}
+                          : selectedSourceType === 'subrecipe'
+                          ? 'Escolha a Receita Base / Recheio Próprio'
+                          : 'Escolha o Produto (puxa Insumos + Embalagem)'}
                       </label>
                       <select
                         required
@@ -952,27 +1247,66 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
                         <option value="">-- Clique para selecionar --</option>
                         {selectedSourceType === 'ingredient'
                           ? ingredients
-                              .filter((i) => !i.isSubRecipe)
+                              .filter(
+                                (i) =>
+                                  !i.isSubRecipe &&
+                                  i.name.toLowerCase().includes(itemPickerSearch.toLowerCase())
+                              )
                               .map((ing) => (
                                 <option key={ing.id} value={ing.id}>
                                   {ing.name} (R$ {ing.costPerKg.toFixed(2)}/{ing.unit === 'g' ? 'kg' : ing.unit})
                                 </option>
                               ))
-                          : subRecipes.map((sub) => (
-                              <option key={sub.id} value={sub.id}>
-                                {sub.name} (R$ {sub.costPerUnit.toFixed(4)}/{sub.unit})
-                              </option>
-                            ))}
+                          : selectedSourceType === 'subrecipe'
+                          ? subRecipes
+                              .filter((sub) =>
+                                sub.name.toLowerCase().includes(itemPickerSearch.toLowerCase())
+                              )
+                              .map((sub) => (
+                                <option key={sub.id} value={sub.id}>
+                                  {sub.name} (R$ {sub.costPerUnit.toFixed(4)}/{sub.unit})
+                                </option>
+                              ))
+                          : selectableProducts
+                              .filter((prod) =>
+                                prod.name.toLowerCase().includes(itemPickerSearch.toLowerCase())
+                              )
+                              .map((prod) => {
+                                const chParam =
+                                  selectedItemChannel === 'all'
+                                    ? activeFichaTab === 'loja'
+                                      ? 'store'
+                                      : activeFichaTab
+                                    : selectedItemChannel === 'loja'
+                                    ? 'store'
+                                    : selectedItemChannel;
+                                const m = calculateProductPricing(
+                                  prod,
+                                  ingredients,
+                                  chParam,
+                                  markupConfig,
+                                  undefined,
+                                  subRecipes,
+                                  products
+                                );
+                                return (
+                                  <option key={prod.id} value={prod.id}>
+                                    {prod.name} (R$ {m.custoTotalBase.toFixed(2)}/un — Insumos + Emb.)
+                                  </option>
+                                );
+                              })}
                       </select>
                     </div>
 
                     <div className="sm:col-span-3">
                       <label className="block text-[11px] font-semibold text-slate-500 mb-1">
-                        Peso / Quantidade (g ou un)
+                        {selectedSourceType === 'product'
+                          ? 'Quantidade (unidades)'
+                          : 'Peso / Quantidade (g, ml ou un)'}
                       </label>
                       <input
                         type="number"
-                        step="0.1"
+                        step={selectedSourceType === 'product' ? '1' : '0.1'}
                         required
                         value={selectedWeight}
                         onChange={(e) => setSelectedWeight(parseFloat(e.target.value) || 0)}
@@ -1052,7 +1386,12 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
                         })
                         .map(({ item, originalIdx }) => {
                           const resolved = resolveItemData(item);
+                          const isProductRow =
+                            item.itemType === 'product' || !!item.productId || !!resolved.prod;
                           const unitCost = resolved.unitCost;
+                          const displayCost = isProductRow
+                            ? Number((unitCost * (item.weight || 0)).toFixed(2))
+                            : item.cost;
 
                           return (
                             <tr
@@ -1060,7 +1399,22 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
                               className="hover:bg-slate-50/60 dark:hover:bg-slate-800/20"
                             >
                               <td className="py-2.5 px-3 font-medium text-slate-900 dark:text-slate-100">
-                                {item.ingredientName}
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span>{item.ingredientName}</span>
+                                  {isProductRow && (
+                                    <span
+                                      className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800/60"
+                                      title="Produto incluído no combo (insumos + embalagem individual)"
+                                    >
+                                      Produto
+                                    </span>
+                                  )}
+                                  {!isProductRow && resolved.sub && (
+                                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300">
+                                      Receita
+                                    </span>
+                                  )}
+                                </div>
                               </td>
 
                               <td className="py-2.5 px-3">
@@ -1095,30 +1449,32 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
                                   <div className="flex items-center justify-end gap-1">
                                     <input
                                       type="number"
-                                      step="1"
+                                      step={isProductRow ? '1' : '0.1'}
                                       value={item.weight}
                                       onChange={(e) =>
                                         handleWeightChange(originalIdx, parseFloat(e.target.value) || 0)
                                       }
-                                      className="w-16 px-1.5 py-0.5 text-right text-xs font-mono bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded"
+                                      className="w-16 px-1.5 py-0.5 text-right text-xs font-mono tabular-nums bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded"
                                     />
                                     <span className="text-[11px] text-slate-400 font-mono">
-                                      {item.unit}
+                                      {isProductRow ? 'un' : item.unit}
                                     </span>
                                   </div>
                                 ) : (
-                                  <span className="font-mono">
-                                    {item.weight} {item.unit}
+                                  <span className="font-mono tabular-nums">
+                                    {item.weight} {isProductRow ? 'un' : item.unit}
                                   </span>
                                 )}
                               </td>
 
-                              <td className="py-2.5 px-3 text-right font-mono text-slate-500">
-                                R$ {unitCost.toFixed(4)}/{resolved.unit}
+                              <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-500">
+                                {isProductRow
+                                  ? `R$ ${unitCost.toFixed(2)}/un`
+                                  : `R$ ${unitCost.toFixed(4)}/${resolved.unit}`}
                               </td>
 
-                              <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-900 dark:text-slate-100">
-                                {canEdit ? (
+                              <td className="py-2.5 px-3 text-right font-mono tabular-nums font-bold text-slate-900 dark:text-slate-100">
+                                {canEdit && !isProductRow ? (
                                   <input
                                     type="number"
                                     step="0.01"
@@ -1129,7 +1485,7 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
                                     className="w-20 px-1.5 py-0.5 text-right text-xs font-mono font-bold bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded"
                                   />
                                 ) : (
-                                  <span>R$ {item.cost.toFixed(2)}</span>
+                                  <span>R$ {displayCost.toFixed(2)}</span>
                                 )}
                               </td>
 
@@ -1138,7 +1494,7 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
                                   <button
                                     onClick={() => handleRemoveItem(originalIdx)}
                                     className="p-1 text-slate-400 hover:text-rose-500 transition cursor-pointer"
-                                    title="Remover Insumo"
+                                    title="Remover Item"
                                   >
                                     <Trash2 className="w-3.5 h-3.5" />
                                   </button>
@@ -1163,25 +1519,45 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
                           hasExplicitExpress
                         );
                       });
-                    const totalWeight = displayedRows.reduce((acc, { item }) => acc + (item.weight || 0), 0);
-                    const totalCost = displayedRows.reduce((acc, { item }) => acc + (item.cost || 0), 0);
+                    const totalGrams = displayedRows.reduce(
+                      (acc, { item }) =>
+                        item.itemType === 'product' || item.productId || item.unit === 'un'
+                          ? acc
+                          : acc + (item.weight || 0),
+                      0
+                    );
+                    const totalUnits = displayedRows.reduce(
+                      (acc, { item }) =>
+                        item.itemType === 'product' || item.productId || item.unit === 'un'
+                          ? acc + (item.weight || 0)
+                          : acc,
+                      0
+                    );
+                    const totalCost = displayedRows.reduce((acc, { item }) => {
+                      const resolved = resolveItemData(item);
+                      return acc + resolved.calculatedTotalCost;
+                    }, 0);
 
                     return (
                       <tfoot>
                         <tr className="bg-slate-100/90 dark:bg-slate-800/90 font-bold border-t-2 border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100">
                           <td className="py-3 px-3">
-                            Custo Total dos Insumos
+                            Custo Total dos Itens
                           </td>
                           <td className="py-3 px-3 text-slate-500 text-[11px]">
                             {filterRecipeByActiveFicha ? `Ficha ${activeFichaTab}` : 'Todos os canais'}
                           </td>
-                          <td className="py-3 px-3 text-right font-mono text-xs">
-                            {totalWeight} g
+                          <td className="py-3 px-3 text-right font-mono tabular-nums text-xs">
+                            {totalGrams > 0 && totalUnits > 0
+                              ? `${totalGrams} g · ${totalUnits} un`
+                              : totalUnits > 0
+                              ? `${totalUnits} un`
+                              : `${totalGrams} g`}
                           </td>
                           <td className="py-3 px-3 text-right font-mono text-slate-400 text-xs">
                             —
                           </td>
-                          <td className="py-3 px-3 text-right font-mono text-emerald-600 dark:text-emerald-400 text-sm">
+                          <td className="py-3 px-3 text-right font-mono tabular-nums text-emerald-600 dark:text-emerald-400 text-sm">
                             R$ {totalCost.toFixed(2)}
                           </td>
                           <td></td>
@@ -1214,7 +1590,7 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
                     onClick={handlePromptSaveRecipe}
                     className={`px-4 py-2 text-xs font-bold rounded-xl transition cursor-pointer shadow-xs flex items-center gap-1.5 ${
                       hasUnsavedRecipeChanges
-                        ? 'bg-emerald-600 hover:bg-emerald-500 text-white animate-pulse'
+                        ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
                         : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200'
                     }`}
                   >
@@ -1238,7 +1614,10 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
                           const refreshed = recalculateProductItemsCost(
                             selectedProduct,
                             ingredients,
-                            subRecipes
+                            subRecipes,
+                            products,
+                            markupConfig,
+                            activeFichaTab === 'loja' ? 'store' : activeFichaTab
                           );
                           onUpdateProduct(refreshed);
                           setHasUnsavedRecipeChanges(false);
@@ -1284,42 +1663,21 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                    Categoria
-                  </label>
-                  <select
-                    value={newProdClass}
-                    onChange={(e) => {
-                      setNewProdClass(e.target.value);
-                      if (!newProdCat || newProdCat === newProdClass) {
-                        setNewProdCat(e.target.value);
-                      }
-                    }}
-                    className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
-                  >
-                    {classifications.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                    Sub-categoria / Detalhe
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="Ex: Clássicos"
-                    value={newProdCat}
-                    onChange={(e) => setNewProdCat(e.target.value)}
-                    className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
-                  />
-                </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                  Categoria
+                </label>
+                <select
+                  value={newProdClass}
+                  onChange={(e) => setNewProdClass(e.target.value)}
+                  className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                >
+                  {classifications.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">

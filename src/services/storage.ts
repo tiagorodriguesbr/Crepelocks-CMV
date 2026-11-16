@@ -206,22 +206,78 @@ export function calculateStoreMarkup(
 }
 
 export const DEFAULT_CATEGORIES: string[] = [
-  'Crepe Mega',
-  'Crepe Midi',
-  'Crepe Mega Doce',
-  'Crepe Midi Doce',
-  'Sobremesas',
-  'Panquecas',
-  'Saladas mega',
-  'Saladas midi',
-  'Wraps',
-  'Tapiocas',
-  'Classicos Mega em Dobro',
-  'Classicos midi em Dobro',
-  'Combos com Sobremesa',
-  'Combos com Salada',
   'Bebidas',
+  'Crepes Salgados Mega',
+  'Crepes Doces Mega',
+  'Crepes Salgados Midi',
+  'Crepes Doces Midi',
+  'Combos com Salada',
+  'Combos com Sobremesa',
+  'Combo Mega em Dobro',
+  'Combo Midi em Dobro',
+  'Panquecas Salgadas',
+  'Panquecas Doces',
+  'Saladas Mega',
+  'Saladas Midi',
+  'Tapiocas',
+  'Wraps',
 ];
+
+export const LEGACY_CLASSIFICATION_MAP: Record<string, string> = {
+  bebidas: 'Bebidas',
+  'crepe mega': 'Crepes Salgados Mega',
+  'crepes salgados mega': 'Crepes Salgados Mega',
+  'crepe mega doce': 'Crepes Doces Mega',
+  'crepes doces mega': 'Crepes Doces Mega',
+  'crepe midi': 'Crepes Salgados Midi',
+  'crepes salgados midi': 'Crepes Salgados Midi',
+  'crepe midi doce': 'Crepes Doces Midi',
+  'crepes doces midi': 'Crepes Doces Midi',
+  'combos com salada': 'Combos com Salada',
+  'combos com sobremesa': 'Combos com Sobremesa',
+  'classicos mega em dobro': 'Combo Mega em Dobro',
+  'combo mega em dobro': 'Combo Mega em Dobro',
+  'classicos midi em dobro': 'Combo Midi em Dobro',
+  'combo midi em dobro': 'Combo Midi em Dobro',
+  panquecas: 'Panquecas Salgadas',
+  'panquecas salgadas': 'Panquecas Salgadas',
+  sobremesas: 'Panquecas Doces',
+  'panquecas doces': 'Panquecas Doces',
+  'saladas mega': 'Saladas Mega',
+  'saladas midi': 'Saladas Midi',
+  tapiocas: 'Tapiocas',
+  wraps: 'Wraps',
+};
+
+const LEGACY_REMOVED_CATEGORIES = new Set<string>([
+  'classicos',
+  'clássicos',
+  'na vibe do presunto',
+  'na vibe do queijo',
+  'os gratinados',
+  'na vibe do ovo',
+  'na vibe do frango',
+  'os picantes',
+  'na vibe da calabresa',
+  'os do mar',
+  'os intensos',
+  'na vibe do peru',
+  'os showcolates',
+  'os dulce de leche',
+  'os raízes',
+  'os raizes',
+  'os nutellas',
+  'geral',
+  'saladas tradicionais',
+  'crepe mega',
+  'crepe midi',
+  'crepe mega doce',
+  'crepe midi doce',
+  'sobremesas',
+  'panquecas',
+  'classicos mega em dobro',
+  'classicos midi em dobro',
+]);
 
 export interface StoreData {
   id: string;
@@ -231,6 +287,7 @@ export interface StoreData {
   subRecipes: SubRecipe[];
   markupConfig: MarkupConfig;
   categories?: string[];
+  catalogCleanedV2?: boolean;
 }
 
 export const INITIAL_STORES: { id: string; name: string }[] = [
@@ -398,9 +455,17 @@ export function findMatchingIngredient(
   return undefined;
 }
 
+export interface ResolveItemContext {
+  products?: Product[];
+  markupConfig?: MarkupConfig;
+  channel?: 'delivery' | 'store' | 'loja' | 'express';
+  visitedProductIds?: Set<string>;
+}
+
 export interface ResolvedItemCost {
   ing?: Ingredient;
   sub?: SubRecipe;
+  prod?: Product;
   unitCost: number;
   lossMultiplier: number;
   matchedId?: string;
@@ -409,14 +474,87 @@ export interface ResolvedItemCost {
 }
 
 /**
+ * Busca um Produto cadastrado para composição em combo (evitando referência circular).
+ */
+export function findMatchingProduct(
+  item: {
+    ingredientId?: string;
+    productId?: string;
+    ingredientName: string;
+    itemType?: 'ingredient' | 'subrecipe' | 'product';
+  },
+  products?: Product[],
+  visitedProductIds?: Set<string>
+): Product | undefined {
+  if (!products || products.length === 0) return undefined;
+  const isProductItem = item.itemType === 'product' || !!item.productId;
+  if (!isProductItem) return undefined;
+
+  const targetId = item.productId || item.ingredientId;
+  if (targetId) {
+    const byId = products.find(
+      (p) => p.id === targetId && !visitedProductIds?.has(p.id)
+    );
+    if (byId) return byId;
+  }
+
+  const normName = (item.ingredientName || '').trim().toLowerCase();
+  if (normName) {
+    const byName = products.find(
+      (p) => p.name.trim().toLowerCase() === normName && !visitedProductIds?.has(p.id)
+    );
+    if (byName) return byName;
+  }
+
+  return undefined;
+}
+
+/**
+ * Verifica se incluir `candidateChildId` dentro da ficha técnica de `parentId` criaria um ciclo.
+ */
+export function wouldCreateProductCycle(
+  parentId: string,
+  candidateChildId: string,
+  products: Product[]
+): boolean {
+  if (!parentId || !candidateChildId) return false;
+  if (parentId === candidateChildId) return true;
+
+  const productMap = new Map(products.map((p) => [p.id, p]));
+  const visited = new Set<string>();
+  const stack: string[] = [candidateChildId];
+
+  while (stack.length > 0) {
+    const currId = stack.pop()!;
+    if (currId === parentId) return true;
+    if (visited.has(currId)) continue;
+    visited.add(currId);
+
+    const currProd = productMap.get(currId);
+    if (!currProd) continue;
+    for (const it of currProd.items) {
+      if (it.itemType === 'product' || it.productId) {
+        const childId = it.productId || it.ingredientId;
+        if (childId) stack.push(childId);
+      }
+    }
+  }
+
+  return false;
+}
+
+/**
  * NÚCLEO DE CÁLCULO ÚNICO (Single Source of Truth):
- * Resolve o custo por grama/ml/un de qualquer item (seja na Ficha Técnica de Produto ou em Cálculo de Receitas).
- * REGRA IMPORTANTE: Se o item for uma Sub-Receita (ex: "CHOCOLATE AO LEITE"), o custo/unidade
- * vem SEMPRE de `subRecipes.costPerUnit` (Cálculo de Receitas), mesmo que exista um espelho `ing_sub_*` na Base de Custos!
+ * Resolve o custo por grama/ml/un de qualquer item (seja na Ficha Técnica de Produto, Combo ou em Cálculo de Receitas).
+ * REGRA IMPORTANTE:
+ * - Se for Produto em Combo (`itemType === 'product'`), puxa `(custoInsumos + embalagem individual do canal)` do produto filho.
+ * - Se for Sub-Receita (ex: "CHOCOLATE AO LEITE"), o custo/unidade vem SEMPRE de `subRecipes.costPerUnit` (Cálculo de Receitas).
  */
 export function resolveRecipeItemUnitCost(
   item: {
     ingredientId?: string;
+    productId?: string;
+    itemType?: 'ingredient' | 'subrecipe' | 'product';
     ingredientName: string;
     weight?: number;
     quantity?: number;
@@ -425,11 +563,53 @@ export function resolveRecipeItemUnitCost(
   },
   ingredients: Ingredient[],
   subRecipes?: SubRecipe[],
-  excludeSubRecipeId?: string
+  excludeSubRecipeId?: string,
+  productContext?: ResolveItemContext
 ): ResolvedItemCost {
   const qty = item.weight ?? item.quantity ?? 0;
+  const isProductItem = item.itemType === 'product' || !!item.productId;
 
-  // 1. Check if this item directly references a Sub-Recipe (prioridade máxima)
+  // 0. Check if item is a Product inside a Combo
+  if (isProductItem) {
+    const prod =
+      productContext?.products && productContext.markupConfig
+        ? findMatchingProduct(item, productContext.products, productContext.visitedProductIds)
+        : undefined;
+
+    if (prod && productContext?.products && productContext.markupConfig) {
+      const childMetrics = calculateProductPricing(
+        prod,
+        ingredients,
+        productContext.channel || 'delivery',
+        productContext.markupConfig,
+        undefined,
+        subRecipes,
+        productContext.products,
+        productContext.visitedProductIds
+      );
+      const unitCost = childMetrics.custoTotalBase; // Insumos + embalagem individual do canal
+      const calculatedCost = Number((unitCost * qty).toFixed(2));
+      return {
+        prod,
+        unitCost,
+        lossMultiplier: 1,
+        matchedId: prod.id,
+        unit: 'un',
+        calculatedCost,
+      };
+    }
+
+    const fallbackUnitCost = qty > 0 && item.cost && item.cost > 0 ? item.cost / qty : 0;
+    return {
+      unitCost: fallbackUnitCost,
+      lossMultiplier: 1,
+      matchedId: item.productId || item.ingredientId,
+      unit: item.unit || 'un',
+      calculatedCost: Number((fallbackUnitCost * qty).toFixed(2)),
+    };
+  }
+
+  // 1. Check if this item directly references a Sub-Recipe (prioridade máxima para insumos/sub-receitas)
   let sub = findMatchingSubRecipe(item, subRecipes, excludeSubRecipeId);
 
   // 2. Look up in Base de Custos (ingredients)
@@ -715,22 +895,45 @@ export function cascadeIngredientUpdateToSubRecipes(
 }
 
 /**
- * Automatically recalculates every item's cost in a product based on the unit cost from subRecipes or ingredients.
+ * Automatically recalculates every item's cost in a product based on the unit cost from subRecipes, ingredients, or child products.
  * Formula: item.cost = unitCost * weight * (1 + lossFactor)
  */
 export function recalculateProductItemsCost(
   product: Product,
   ingredients: Ingredient[],
-  subRecipes?: SubRecipe[]
+  subRecipes?: SubRecipe[],
+  allProducts?: Product[],
+  markupConfig?: MarkupConfig,
+  preferredChannel: 'delivery' | 'store' | 'loja' | 'express' = 'delivery'
 ): Product {
   const nextItems = product.items.map((item) => {
-    const resolved = resolveRecipeItemUnitCost(item, ingredients, subRecipes);
-    return {
+    const itemChannel: 'delivery' | 'store' | 'loja' | 'express' =
+      item.channel && item.channel !== 'all' ? item.channel : preferredChannel;
+    const resolved = resolveRecipeItemUnitCost(
+      item,
+      ingredients,
+      subRecipes,
+      undefined,
+      allProducts && markupConfig
+        ? {
+            products: allProducts,
+            markupConfig,
+            channel: itemChannel,
+            visitedProductIds: new Set([product.id]),
+          }
+        : undefined
+    );
+    const updatedItem: RecipeItem = {
       ...item,
       ingredientId: resolved.matchedId || item.ingredientId,
       unit: resolved.unit,
       cost: resolved.calculatedCost,
     };
+    if (resolved.prod) {
+      updatedItem.itemType = 'product';
+      updatedItem.productId = resolved.prod.id;
+    }
+    return updatedItem;
   });
 
   return {
@@ -740,12 +943,148 @@ export function recalculateProductItemsCost(
 }
 
 /**
- * Garante consistência total em uma loja (inclusive migração automática de receitas antigas):
- * 1) Recalcula itens e totais de todas as sub-receitas a partir da Base de Custos e em N níveis;
- * 2) Sincroniza os espelhos `ing_sub_*` na Base de Custos;
- * 3) Recalcula todos os custos de itens das fichas técnicas de produtos.
+ * Propaga alterações de insumos, sub-receitas e produtos-base para todos os combos e fichas que os incluem (N níveis, anti-ciclo).
  */
-export function recalculateAllStoreData(store: StoreData): StoreData {
+export function propagateProductDependencies(
+  products: Product[],
+  ingredients: Ingredient[],
+  subRecipes: SubRecipe[],
+  markupConfig: MarkupConfig
+): Product[] {
+  if (!products || products.length === 0) return [];
+  let current = products;
+  const maxPasses = Math.max(1, current.length);
+
+  for (let pass = 0; pass < maxPasses; pass++) {
+    let anyChanged = false;
+    const nextProducts = current.map((p) => {
+      const recalculated = recalculateProductItemsCost(
+        p,
+        ingredients,
+        subRecipes,
+        current,
+        markupConfig,
+        'delivery'
+      );
+      const changed =
+        recalculated.items.length !== p.items.length ||
+        recalculated.items.some(
+          (it, idx) =>
+            it.cost !== p.items[idx]?.cost ||
+            it.unit !== p.items[idx]?.unit ||
+            it.ingredientId !== p.items[idx]?.ingredientId
+        );
+      if (changed) anyChanged = true;
+      return changed ? recalculated : p;
+    });
+    current = nextProducts;
+    if (!anyChanged) break;
+  }
+
+  return current;
+}
+
+/**
+ * Limpa e padroniza o catálogo legado para as 15 categorias oficiais (uma única vez por loja),
+ * removendo subcategorias legadas ("Os Raízes", "Na vibe do...", "Geral", etc.),
+ * corrigindo duplicados e garantindo as 7 Saladas Midi espelhadas nas Saladas Mega.
+ */
+export function normalizeStoreCatalog(store: StoreData): StoreData {
+  if (store.catalogCleanedV2 === true) {
+    return store;
+  }
+
+  const rawProducts = store.products || [];
+  const hasSpecificMate = rawProducts.some(
+    (p) => p.id === 'prod_202' || p.id === 'prod_203' || p.name.toLowerCase().includes('mates da casa')
+  );
+
+  const normalizedProducts: Product[] = [];
+  for (const p of rawProducts) {
+    if (p.id === 'prod_193' && hasSpecificMate) {
+      continue;
+    }
+
+    const rawClass = (p.classification || '').trim();
+    const mappedClass =
+      LEGACY_CLASSIFICATION_MAP[rawClass.toLowerCase()] || rawClass || 'Bebidas';
+
+    let nextName = p.name;
+    if (p.id === 'prod_5' && p.name.toLowerCase() === 'crepe classico') {
+      nextName = 'Crepe Mega Clássico';
+    } else if (p.id === 'prod_39' && p.name.toLowerCase() === 'crepe classico') {
+      nextName = 'Crepe Midi Clássico';
+    } else if (p.id === 'prod_133' && p.name.toLowerCase() === 'meia salada verde') {
+      nextName = 'Meia Salada Verde com Mostarda';
+    }
+
+    normalizedProducts.push({
+      ...p,
+      name: nextName,
+      classification: mappedClass,
+      category: mappedClass,
+    });
+  }
+
+  // Garante as 7 Saladas Midi espelhando as 7 Saladas Mega
+  const missingMidiIds = ['prod_207', 'prod_208', 'prod_209'];
+  for (const mId of missingMidiIds) {
+    const template = INITIAL_PRODUCTS.find((ip) => ip.id === mId);
+    if (!template) continue;
+    const normTemplateName = template.name
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .trim();
+    const exists = normalizedProducts.some((p) => {
+      const pNorm = p.name
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .trim();
+      return p.id === mId || pNorm === normTemplateName;
+    });
+    if (!exists) {
+      normalizedProducts.push(JSON.parse(JSON.stringify(template)));
+    }
+  }
+
+  const nextCategories: string[] = [...DEFAULT_CATEGORIES];
+  const seenLower = new Set(nextCategories.map((c) => c.toLowerCase()));
+
+  for (const c of store.categories || []) {
+    const trimmed = (c || '').trim();
+    const lower = trimmed.toLowerCase();
+    if (!trimmed || LEGACY_REMOVED_CATEGORIES.has(lower) || seenLower.has(lower)) continue;
+    seenLower.add(lower);
+    nextCategories.push(trimmed);
+  }
+
+  for (const p of normalizedProducts) {
+    const trimmed = (p.classification || '').trim();
+    const lower = trimmed.toLowerCase();
+    if (!trimmed || LEGACY_REMOVED_CATEGORIES.has(lower) || seenLower.has(lower)) continue;
+    seenLower.add(lower);
+    nextCategories.push(trimmed);
+  }
+
+  return {
+    ...store,
+    products: normalizedProducts,
+    categories: nextCategories,
+    catalogCleanedV2: true,
+  };
+}
+
+/**
+ * Garante consistência total em uma loja (inclusive migração automática de receitas antigas e combos):
+ * 1) Padroniza o catálogo legado caso ainda não tenha sido limpo;
+ * 2) Recalcula itens e totais de todas as sub-receitas a partir da Base de Custos e em N níveis;
+ * 3) Sincroniza os espelhos `ing_sub_*` na Base de Custos;
+ * 4) Recalcula e propaga todos os custos de fichas técnicas e combos (produto-em-produto).
+ */
+export function recalculateAllStoreData(rawStore: StoreData): StoreData {
+  const store = normalizeStoreCatalog(rawStore);
   const syncedSubRecipes = recalculateAllSubRecipesFromBase(
     store.subRecipes || [],
     store.ingredients || []
@@ -754,8 +1093,11 @@ export function recalculateAllStoreData(store: StoreData): StoreData {
     store.ingredients || [],
     syncedSubRecipes
   );
-  const syncedProducts = (store.products || []).map((p) =>
-    recalculateProductItemsCost(p, syncedIngredients, syncedSubRecipes)
+  const syncedProducts = propagateProductDependencies(
+    store.products || [],
+    syncedIngredients,
+    syncedSubRecipes,
+    store.markupConfig || DEFAULT_MARKUP_CONFIG
   );
   return {
     ...store,
@@ -789,6 +1131,7 @@ export function loadInitialState(): AppState {
         subRecipes: JSON.parse(JSON.stringify(defaultData.subRecipes)),
         markupConfig: JSON.parse(JSON.stringify(defaultData.markupConfig)),
         categories: JSON.parse(JSON.stringify(defaultData.categories)),
+        catalogCleanedV2: true,
       };
       stores[store.id] = recalculateAllStoreData(rawStore);
     }
@@ -806,7 +1149,6 @@ export function loadInitialState(): AppState {
         const catSet = new Set<string>(DEFAULT_CATEGORIES);
         for (const p of stores[sId].products) {
           if (p.classification) catSet.add(p.classification);
-          if (p.category) catSet.add(p.category);
         }
         stores[sId].categories = Array.from(catSet);
       }
@@ -893,6 +1235,7 @@ export function saveStateToLocal(state: AppState) {
       subRecipes: state.subRecipes,
       markupConfig: state.markupConfig,
       categories: state.categories,
+      catalogCleanedV2: true,
     },
   };
 
@@ -1014,6 +1357,7 @@ export async function syncStateToFirebase(state: AppState): Promise<boolean> {
         subRecipes: state.subRecipes,
         markupConfig: state.markupConfig,
         categories: state.categories,
+        catalogCleanedV2: true,
       },
     };
 
@@ -1093,8 +1437,12 @@ export interface PricingRowMetrics {
   markupAplicado: number;
   sugestaoPreco: number; // (custoInsumos + custoKitViagem) * markup
   cmvSugestao: number; // ((custoInsumos + custoKitViagem) / sugestaoPreco) * 100
-  tabelaPreco: number; // preco arredondado ou editado
-  cmvTabela: number; // ((custoInsumos + custoKitViagem) / tabelaPreco) * 100
+  precoCheioTabela: number; // Preço arredondado antes do desconto manual
+  descontoValor: number; // Valor em R$ do desconto do combo
+  comboDiscountType: 'percent' | 'fixed';
+  comboDiscountValue: number;
+  tabelaPreco: number; // Preço final já com o desconto aplicado
+  cmvTabela: number; // (custoTotalBase / tabelaPreco) * 100 (CMV real recalculado)
 }
 
 /**
@@ -1179,13 +1527,30 @@ export function calculateProductPricing(
   channel: 'delivery' | 'store' | 'loja' | 'express',
   markupConfig: MarkupConfig,
   globalMarkupOverride?: number,
-  subRecipes?: SubRecipe[]
+  subRecipes?: SubRecipe[],
+  allProducts?: Product[],
+  visitedProductIds?: Set<string>
 ): PricingRowMetrics {
   const channelItems = getProductItemsForChannel(product, channel);
+  const nextVisited = new Set(visitedProductIds || []);
+  nextVisited.add(product.id);
 
   let custoInsumos = 0;
   for (const item of channelItems) {
-    const resolved = resolveRecipeItemUnitCost(item, ingredients, subRecipes);
+    const resolved = resolveRecipeItemUnitCost(
+      item,
+      ingredients,
+      subRecipes,
+      undefined,
+      allProducts
+        ? {
+            products: allProducts,
+            markupConfig,
+            channel,
+            visitedProductIds: nextVisited,
+          }
+        : undefined
+    );
     custoInsumos += resolved.calculatedCost;
   }
 
@@ -1213,19 +1578,36 @@ export function calculateProductPricing(
   // Formula: CMV Sugestao = ((custo insumo + custo kit viagem) / Sugestao de preco) * 100
   const cmvSugestao = sugestaoPreco > 0 ? (custoTotalBase / sugestaoPreco) * 100 : 0;
 
-  // Tabela Preco: Calculates automatically by rounding sugestaoPreco upwards as requested by the user
-  let tabelaPreco: number;
+  // Preço Cheio Tabela: Calculates automatically by rounding sugestaoPreco according to rule
+  let precoCheioTabela: number;
   if (markupConfig.roundingRule === 'half') {
     // Round to next 0.50 (e.g. 41.82 -> 42.00)
-    tabelaPreco = Math.ceil(sugestaoPreco * 2) / 2;
+    precoCheioTabela = Math.ceil(sugestaoPreco * 2) / 2;
   } else if (markupConfig.roundingRule === 'exact') {
-    tabelaPreco = Number(sugestaoPreco.toFixed(2));
+    precoCheioTabela = Number(sugestaoPreco.toFixed(2));
   } else {
     // Round to next integer (e.g. 41.82 -> 42.00)
-    tabelaPreco = Math.ceil(sugestaoPreco);
+    precoCheioTabela = Math.ceil(sugestaoPreco);
   }
 
-  // Formula: CMV Tabela = ((custo insumo + custo kit viagem) / Tabela Preco) * 100
+  // Desconto manual de combo sobre o preço de venda (% ou R$) com recálculo real do CMV
+  const comboDiscountType: 'percent' | 'fixed' =
+    product.comboDiscountType === 'fixed' ? 'fixed' : 'percent';
+  const comboDiscountValue = Math.max(0, Number(product.comboDiscountValue || 0));
+
+  let descontoValor = 0;
+  if (comboDiscountValue > 0 && precoCheioTabela > 0) {
+    if (comboDiscountType === 'percent') {
+      const clampedPct = Math.min(100, comboDiscountValue);
+      descontoValor = Number((precoCheioTabela * (clampedPct / 100)).toFixed(2));
+    } else {
+      descontoValor = Number(Math.min(precoCheioTabela, comboDiscountValue).toFixed(2));
+    }
+  }
+
+  const tabelaPreco = Number(Math.max(0, precoCheioTabela - descontoValor).toFixed(2));
+
+  // Formula: CMV Tabela = (custoTotalBase / Tabela Preco final pós-desconto) * 100
   const cmvTabela = tabelaPreco > 0 ? (custoTotalBase / tabelaPreco) * 100 : 0;
 
   return {
@@ -1235,7 +1617,11 @@ export function calculateProductPricing(
     markupAplicado: Number(markupAplicado.toFixed(2)),
     sugestaoPreco: Number(sugestaoPreco.toFixed(2)),
     cmvSugestao: Number(cmvSugestao.toFixed(1)),
-    tabelaPreco: Number(tabelaPreco.toFixed(2)),
+    precoCheioTabela: Number(precoCheioTabela.toFixed(2)),
+    descontoValor: Number(descontoValor.toFixed(2)),
+    comboDiscountType,
+    comboDiscountValue: Number(comboDiscountValue.toFixed(2)),
+    tabelaPreco,
     cmvTabela: Number(cmvTabela.toFixed(1)),
   };
 }

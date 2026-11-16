@@ -75,22 +75,41 @@ export const PricingView: React.FC<PricingViewProps> = ({
   const [editNameVal, setEditNameVal] = useState<string>('');
   const [editCatVal, setEditCatVal] = useState<string>('');
 
+  // Inline editing combo discount (% or R$) state
+  const [editingDiscountId, setEditingDiscountId] = useState<string | null>(null);
+  const [editDiscountType, setEditDiscountType] = useState<'percent' | 'fixed'>('percent');
+  const [editDiscountValue, setEditDiscountValue] = useState<string>('0');
+
   // Modal: Add new product
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [newProductName, setNewProductName] = useState('');
-  const [newProductCategory, setNewProductCategory] = useState(categories[0] || 'Crepe Mega');
-  const [newProductClassification, setNewProductClassification] = useState(categories[0] || 'Crepe Mega');
+  const [newProductClassification, setNewProductClassification] = useState(
+    categories[0] || DEFAULT_CATEGORIES[0]
+  );
   const [newProductStorePrice, setNewProductStorePrice] = useState(38);
   const [newProductIfoodPrice, setNewProductIfoodPrice] = useState(42);
 
-  // Extract unique classifications and categories for filters
+  // Extract unique classifications in store category order (never polluting with legacy sub-tags)
   const classifications = useMemo(() => {
-    const set = new Set<string>(categories && categories.length > 0 ? categories : DEFAULT_CATEGORIES);
+    const base = categories && categories.length > 0 ? categories : DEFAULT_CATEGORIES;
+    const list: string[] = [];
+    const seen = new Set<string>();
+    for (const c of base) {
+      const trimmed = (c || '').trim();
+      const lower = trimmed.toLowerCase();
+      if (!trimmed || seen.has(lower)) continue;
+      seen.add(lower);
+      list.push(trimmed);
+    }
     products.forEach((p) => {
-      if (p.classification) set.add(p.classification);
-      if (p.category) set.add(p.category);
+      const cls = (p.classification || '').trim();
+      const lower = cls.toLowerCase();
+      if (cls && !seen.has(lower)) {
+        seen.add(lower);
+        list.push(cls);
+      }
     });
-    return Array.from(set).sort();
+    return list;
   }, [products, categories]);
 
   // Active channel calculated markup default
@@ -105,16 +124,13 @@ export const PricingView: React.FC<PricingViewProps> = ({
   // Filter products by search & category
   const filteredProducts = useMemo(() => {
     return products.filter((p) => {
-
       const matchSearch =
         p.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        (p.category && p.category.toLowerCase().includes(searchTerm.toLowerCase())) ||
         (p.classification && p.classification.toLowerCase().includes(searchTerm.toLowerCase()));
 
       const matchClass =
         selectedClassification === 'all' ||
-        p.classification === selectedClassification ||
-        p.category === selectedClassification;
+        (p.classification || '').trim().toLowerCase() === selectedClassification.toLowerCase();
 
       return matchSearch && matchClass;
     });
@@ -137,13 +153,13 @@ export const PricingView: React.FC<PricingViewProps> = ({
     if (!canEdit) return;
     setEditingNameId(p.id);
     setEditNameVal(p.name);
-    setEditCatVal(p.category);
+    setEditCatVal(p.classification || classifications[0] || DEFAULT_CATEGORIES[0]);
   };
 
   const saveEditingName = (p: Product) => {
     if (!editNameVal.trim()) return;
     const newName = editNameVal.trim();
-    const newCat = editCatVal.trim() || p.category;
+    const newCat = editCatVal.trim() || p.classification;
     setGenericConfirm({
       title: 'Confirmar Alteração do Produto',
       message: `Deseja salvar as alterações do produto "${p.name}"?\nNovo nome: "${newName}"\nCategoria: "${newCat}"`,
@@ -153,9 +169,48 @@ export const PricingView: React.FC<PricingViewProps> = ({
         onUpdateProduct({
           ...p,
           name: newName,
+          classification: newCat,
           category: newCat,
         });
         setEditingNameId(null);
+      },
+    });
+  };
+
+  // Start editing combo discount (% or R$)
+  const startEditingDiscount = (p: Product) => {
+    if (!canEdit) return;
+    setEditingDiscountId(p.id);
+    setEditDiscountType(p.comboDiscountType === 'fixed' ? 'fixed' : 'percent');
+    setEditDiscountValue(String(p.comboDiscountValue || 0));
+  };
+
+  const saveEditingDiscount = (p: Product, overrideVal?: number) => {
+    const rawNum =
+      overrideVal !== undefined
+        ? overrideVal
+        : parseFloat(editDiscountValue.replace(',', '.')) || 0;
+    const cleanVal = Math.max(0, Number(rawNum.toFixed(2)));
+    const nextType = editDiscountType;
+    const descLabel =
+      cleanVal <= 0
+        ? 'Remover desconto (voltar ao preço cheio)'
+        : nextType === 'percent'
+        ? `${cleanVal}% sobre o preço de venda`
+        : `R$ ${cleanVal.toFixed(2)} sobre o preço de venda`;
+
+    setGenericConfirm({
+      title: cleanVal <= 0 ? 'Remover Desconto' : 'Aplicar Desconto Manual',
+      message: `Deseja confirmar o desconto para "${p.name}"?\nRegra: ${descLabel}\nO CMV real será recalculado sobre o novo preço de venda.`,
+      confirmLabel: cleanVal <= 0 ? 'Sim, Remover Desconto' : 'Confirmar Desconto',
+      variant: 'primary',
+      action: () => {
+        onUpdateProduct({
+          ...p,
+          comboDiscountType: nextType,
+          comboDiscountValue: cleanVal,
+        });
+        setEditingDiscountId(null);
       },
     });
   };
@@ -203,7 +258,7 @@ export const PricingView: React.FC<PricingViewProps> = ({
       id: `prod_${Date.now()}`,
       name: newProductName.trim(),
       classification: newProductClassification,
-      category: newProductCategory.trim() || newProductClassification,
+      category: newProductClassification,
       items: [],
       packagingItems: [],
       storePrice: newProductStorePrice,
@@ -215,7 +270,7 @@ export const PricingView: React.FC<PricingViewProps> = ({
 
     setGenericConfirm({
       title: 'Confirmar Cadastro de Produto',
-      message: `Deseja cadastrar o produto "${created.name}"?\nCategoria: ${created.category}\nPreço Loja: R$ ${created.storePrice.toFixed(2)} | iFood: R$ ${created.ifoodPrice.toFixed(2)}`,
+      message: `Deseja cadastrar o produto "${created.name}"?\nCategoria: ${created.classification}\nPreço Loja: R$ ${created.storePrice.toFixed(2)} | iFood: R$ ${created.ifoodPrice.toFixed(2)}`,
       confirmLabel: 'Sim, Cadastrar Produto',
       variant: 'primary',
       action: () => {
@@ -331,51 +386,37 @@ export const PricingView: React.FC<PricingViewProps> = ({
         </div>
       </div>
 
-      {/* Filter and Search Bar with Category Scroller & Add Product button */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs space-y-3">
+      {/* Filter, Search Bar and Spacious Multi-Line Categories Grid */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xs space-y-4">
         <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
           <div className="relative flex-1">
-            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
-              placeholder="Buscar ou filtrar crepe pelo nome..."
+              placeholder="Buscar produto ou crepe pelo nome..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-9 pr-3 py-2 text-sm bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-1 focus:ring-red-500 text-slate-900 dark:text-slate-100"
+              className="w-full pl-10 pr-4 py-2.5 text-sm bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-1 focus:ring-red-500 text-slate-900 dark:text-slate-100"
             />
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            <Filter className="w-4 h-4 text-slate-400" />
-            <select
-              value={selectedClassification}
-              onChange={(e) => setSelectedClassification(e.target.value)}
-              className="px-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-700 dark:text-slate-300 focus:outline-none"
-            >
-              <option value="all">Todas as Categorias ({products.length} itens)</option>
-              {classifications.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             {onOpenCategoryManager && (
               <button
                 type="button"
                 onClick={onOpenCategoryManager}
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition shadow-xs cursor-pointer shrink-0"
-                title="Gerenciar Categorias (adicionar, renomear e excluir)"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-bold rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 transition shadow-xs cursor-pointer whitespace-nowrap shrink-0"
+                title="Criar, renomear e excluir categorias"
               >
-                <Tag className="w-3.5 h-3.5 text-amber-500" />
-                <span>Categorias</span>
+                <Plus className="w-3.5 h-3.5" />
+                <span>Nova Categoria</span>
               </button>
             )}
 
             {canEdit && (
               <button
                 onClick={() => setIsAddModalOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-xl bg-red-600 hover:bg-red-500 text-white transition shadow-xs cursor-pointer shrink-0"
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-bold rounded-xl bg-red-600 hover:bg-red-500 text-white transition shadow-xs cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Plus className="w-4 h-4" />
                 <span>Novo Produto</span>
@@ -384,36 +425,77 @@ export const PricingView: React.FC<PricingViewProps> = ({
           </div>
         </div>
 
-        {/* Horizontal Category Scroll Bar */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 pt-1 no-scrollbar border-t border-slate-100 dark:border-slate-800 text-xs">
-          <button
-            onClick={() => setSelectedClassification('all')}
-            className={`px-3 py-1 rounded-lg shrink-0 font-medium transition cursor-pointer ${
-              selectedClassification === 'all'
-                ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 font-bold'
-                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-            }`}
-          >
-            Todos ({products.length})
-          </button>
-          {classifications.map((cl) => {
-            const count = products.filter(
-              (p) => p.classification === cl || p.category === cl
-            ).length;
-            return (
+        {/* Spacious Multi-Line Category Grid (No Horizontal Scrollbar) */}
+        <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              <Filter className="w-3.5 h-3.5 text-red-500" />
+              <span>Categorias ({classifications.length})</span>
+            </div>
+            {onOpenCategoryManager && (
               <button
-                key={cl}
-                onClick={() => setSelectedClassification(cl)}
-                className={`px-3 py-1 rounded-lg shrink-0 font-medium transition cursor-pointer ${
-                  selectedClassification === cl
-                    ? 'bg-red-600 text-white font-bold'
-                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                type="button"
+                onClick={onOpenCategoryManager}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-amber-700 dark:text-amber-400 hover:underline cursor-pointer"
+              >
+                <Tag className="w-3.5 h-3.5" />
+                <span>Gerenciar / Renomear Categorias</span>
+              </button>
+            )}
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setSelectedClassification('all')}
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-[13px] font-semibold transition border cursor-pointer whitespace-nowrap ${
+                selectedClassification === 'all'
+                  ? 'bg-slate-900 text-white border-slate-900 dark:bg-slate-100 dark:text-slate-900 dark:border-slate-100 shadow-xs'
+                  : 'bg-slate-50 dark:bg-slate-800/70 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
+            >
+              <span>Todas as Categorias</span>
+              <span
+                className={`px-1.5 py-0.5 rounded-md font-mono text-[11px] tabular-nums ${
+                  selectedClassification === 'all'
+                    ? 'bg-white/20 dark:bg-slate-900/15'
+                    : 'bg-slate-200/80 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
                 }`}
               >
-                {cl} ({count})
-              </button>
-            );
-          })}
+                {products.length}
+              </span>
+            </button>
+
+            {classifications.map((cl) => {
+              const count = products.filter(
+                (p) => (p.classification || '').trim().toLowerCase() === cl.toLowerCase()
+              ).length;
+              const isSelected = selectedClassification === cl;
+              return (
+                <button
+                  type="button"
+                  key={cl}
+                  onClick={() => setSelectedClassification(cl)}
+                  className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-[13px] font-semibold transition border cursor-pointer whitespace-nowrap ${
+                    isSelected
+                      ? 'bg-red-600 text-white border-red-600 shadow-xs'
+                      : 'bg-slate-50 dark:bg-slate-800/70 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <span>{cl}</span>
+                  <span
+                    className={`px-1.5 py-0.5 rounded-md font-mono text-[11px] tabular-nums ${
+                      isSelected
+                        ? 'bg-white/20 text-white'
+                        : 'bg-slate-200/80 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    {count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 
@@ -434,6 +516,9 @@ export const PricingView: React.FC<PricingViewProps> = ({
                 <th className="py-3.5 px-3 text-right bg-amber-50/50 dark:bg-amber-950/20">
                   CMV Sug.
                 </th>
+                <th className="py-3.5 px-3 text-center bg-indigo-50/50 dark:bg-indigo-950/20">
+                  Desconto (% / R$)
+                </th>
                 <th className="py-3.5 px-3 text-center bg-emerald-50/50 dark:bg-emerald-950/20">
                   Preço de Venda
                 </th>
@@ -446,7 +531,7 @@ export const PricingView: React.FC<PricingViewProps> = ({
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 font-normal">
               {filteredProducts.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-12 text-center text-slate-400">
+                  <td colSpan={9} className="py-12 text-center text-slate-400">
                     Nenhum produto encontrado com os filtros atuais.
                   </td>
                 </tr>
@@ -458,11 +543,14 @@ export const PricingView: React.FC<PricingViewProps> = ({
                     activeChannel,
                     markupConfig,
                     parseFloat(globalMarkupInput) || undefined,
-                    subRecipes
+                    subRecipes,
+                    products
                   );
                   const isEditingName = editingNameId === p.id;
-                  const currentPrice =
-                    activeChannel === 'delivery' ? p.ifoodPrice : p.storePrice;
+                  const isEditingDiscount = editingDiscountId === p.id;
+                  const childProductsCount = p.items.filter(
+                    (it) => it.itemType === 'product' || !!it.productId
+                  ).length;
 
                   return (
                     <tr
@@ -481,13 +569,17 @@ export const PricingView: React.FC<PricingViewProps> = ({
                                 className="px-2 py-1 text-xs font-bold bg-white dark:bg-slate-800 border border-red-500 rounded-lg text-slate-900 dark:text-slate-100 w-64"
                                 autoFocus
                               />
-                              <input
-                                type="text"
+                              <select
                                 value={editCatVal}
                                 onChange={(e) => setEditCatVal(e.target.value)}
-                                className="px-2 py-0.5 text-[11px] bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded text-slate-500 w-64"
-                                placeholder="Categoria..."
-                              />
+                                className="px-2 py-1 text-[11px] bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded text-slate-700 dark:text-slate-200 w-64"
+                              >
+                                {classifications.map((c) => (
+                                  <option key={c} value={c}>
+                                    {c}
+                                  </option>
+                                ))}
+                              </select>
                             </div>
                             <button
                               onClick={() => saveEditingName(p)}
@@ -511,12 +603,17 @@ export const PricingView: React.FC<PricingViewProps> = ({
                             title="Clique para renomear este produto ou alterar a categoria"
                           >
                             <div>
-                              <div className="font-semibold text-slate-900 dark:text-slate-100 group-hover:text-red-600 dark:group-hover:text-red-400 transition-colors flex items-center gap-1.5">
+                              <div className="font-semibold text-slate-900 dark:text-slate-100 group-hover:text-red-600 dark:group-hover:text-red-400 transition-colors flex items-center gap-1.5 flex-wrap">
                                 <span>{p.name}</span>
+                                {childProductsCount > 0 && (
+                                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800/60">
+                                    Combo · {childProductsCount} prod.
+                                  </span>
+                                )}
                                 <Edit2 className="w-3 h-3 text-slate-300 dark:text-slate-600 opacity-0 group-hover:opacity-100 transition-opacity" />
                               </div>
                               <div className="text-[11px] text-slate-400">
-                                {p.classification} &bull; {p.category}
+                                {p.classification}
                               </div>
                             </div>
                           </div>
@@ -543,10 +640,110 @@ export const PricingView: React.FC<PricingViewProps> = ({
                         {metrics.cmvSugestao.toFixed(1)}%
                       </td>
 
-                      {/* Tabela Preco (Calculada automaticamente arredondando a Sugestão de Preço para cima) */}
+                      {/* Desconto Manual do Combo (% ou R$) */}
+                      <td className="py-3 px-3 text-center bg-indigo-50/25 dark:bg-indigo-950/10">
+                        {isEditingDiscount ? (
+                          <div className="inline-flex items-center gap-1 bg-white dark:bg-slate-800 border border-indigo-500 rounded-lg p-1 shadow-xs">
+                            <div className="flex rounded overflow-hidden border border-slate-200 dark:border-slate-700 text-[10px] font-bold">
+                              <button
+                                type="button"
+                                onClick={() => setEditDiscountType('percent')}
+                                className={`px-1.5 py-0.5 cursor-pointer ${
+                                  editDiscountType === 'percent'
+                                    ? 'bg-indigo-600 text-white'
+                                    : 'bg-slate-100 dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                                }`}
+                              >
+                                %
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditDiscountType('fixed')}
+                                className={`px-1.5 py-0.5 cursor-pointer ${
+                                  editDiscountType === 'fixed'
+                                    ? 'bg-indigo-600 text-white'
+                                    : 'bg-slate-100 dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                                }`}
+                              >
+                                R$
+                              </button>
+                            </div>
+                            <input
+                              type="number"
+                              step={editDiscountType === 'percent' ? '1' : '0.50'}
+                              min="0"
+                              value={editDiscountValue}
+                              onChange={(e) => setEditDiscountValue(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') saveEditingDiscount(p);
+                                if (e.key === 'Escape') setEditingDiscountId(null);
+                              }}
+                              className="w-14 px-1.5 py-0.5 text-right text-xs font-mono font-bold bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 focus:outline-none"
+                              autoFocus
+                            />
+                            <button
+                              type="button"
+                              onClick={() => saveEditingDiscount(p)}
+                              className="p-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded cursor-pointer"
+                              title="Confirmar desconto"
+                            >
+                              <Check className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingDiscountId(null)}
+                              className="p-1 bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 rounded cursor-pointer"
+                              title="Cancelar"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </div>
+                        ) : canEdit ? (
+                          <button
+                            type="button"
+                            onClick={() => startEditingDiscount(p)}
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-mono font-semibold transition cursor-pointer ${
+                              metrics.descontoValor > 0
+                                ? 'bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800/70 hover:bg-indigo-200/70'
+                                : 'text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+                            }`}
+                            title="Clique para definir desconto manual (% ou R$) neste item"
+                          >
+                            {metrics.descontoValor > 0 ? (
+                              <>
+                                <span>
+                                  {metrics.comboDiscountType === 'percent'
+                                    ? `-${metrics.comboDiscountValue}%`
+                                    : `-R$ ${metrics.comboDiscountValue.toFixed(2)}`}
+                                </span>
+                                {metrics.comboDiscountType === 'percent' && (
+                                  <span className="text-[10px] opacity-80">
+                                    (-R$ {metrics.descontoValor.toFixed(2)})
+                                  </span>
+                                )}
+                              </>
+                            ) : (
+                              <span>+ Desconto</span>
+                            )}
+                          </button>
+                        ) : (
+                          <span className="font-mono text-xs text-slate-500">
+                            {metrics.descontoValor > 0
+                              ? `-R$ ${metrics.descontoValor.toFixed(2)}`
+                              : '—'}
+                          </span>
+                        )}
+                      </td>
+
+                      {/* Tabela Preco (Calculada automaticamente com desconto se houver) */}
                       <td className="py-3 px-3 text-center bg-emerald-50/30 dark:bg-emerald-950/10">
-                        <div className="flex items-center justify-center gap-1">
-                          <span className="text-xs font-mono font-black text-emerald-700 dark:text-emerald-300 text-sm">
+                        <div className="flex flex-col items-center justify-center">
+                          {metrics.descontoValor > 0 && (
+                            <span className="text-[11px] font-mono line-through text-slate-400 tabular-nums">
+                              R$ {metrics.precoCheioTabela.toFixed(2)}
+                            </span>
+                          )}
+                          <span className="font-mono font-black text-emerald-700 dark:text-emerald-300 text-sm tabular-nums">
                             R$ {metrics.tabelaPreco.toFixed(2)}
                           </span>
                         </div>
@@ -623,42 +820,21 @@ export const PricingView: React.FC<PricingViewProps> = ({
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                    Categoria
-                  </label>
-                  <select
-                    value={newProductClassification}
-                    onChange={(e) => {
-                      setNewProductClassification(e.target.value);
-                      if (!newProductCategory || newProductCategory === newProductClassification) {
-                        setNewProductCategory(e.target.value);
-                      }
-                    }}
-                    className="w-full px-2.5 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
-                  >
-                    {classifications.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                    Sub-categoria / Detalhe
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="Ex: Os Tradicionais"
-                    value={newProductCategory}
-                    onChange={(e) => setNewProductCategory(e.target.value)}
-                    className="w-full px-2.5 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
-                  />
-                </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                  Categoria
+                </label>
+                <select
+                  value={newProductClassification}
+                  onChange={(e) => setNewProductClassification(e.target.value)}
+                  className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                >
+                  {classifications.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
