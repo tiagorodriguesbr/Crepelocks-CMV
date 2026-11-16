@@ -288,6 +288,8 @@ export interface StoreData {
   markupConfig: MarkupConfig;
   categories?: string[];
   catalogCleanedV2?: boolean;
+  packagingBaseMigratedV1?: boolean;
+  kitViagemDeliveryLinkedV1?: boolean;
 }
 
 export const INITIAL_STORES: { id: string; name: string }[] = [
@@ -357,18 +359,29 @@ export function normalizeRecipeUnit(unit?: string): string {
  * Busca uma Sub-receita correspondente pelo ID ou pelo nome normalizado.
  */
 export function findMatchingSubRecipe(
-  item: { ingredientId?: string; ingredientName: string },
+  item: {
+    ingredientId?: string;
+    ingredientName: string;
+    itemType?: 'ingredient' | 'subrecipe' | 'product';
+    productId?: string;
+  },
   subRecipes?: SubRecipe[],
   excludeSubRecipeId?: string
 ): SubRecipe | undefined {
   if (!subRecipes || subRecipes.length === 0) return undefined;
+  if (item.itemType === 'product' || !!item.productId) return undefined;
+
   const rawName = item.ingredientName?.trim() || '';
   const normName = rawName.toLowerCase();
 
-  // 1. Direct ID match
+  // 1. Direct ID match (supports both sub_X and mirror ing_sub_X / ing_X)
   if (item.ingredientId) {
+    const rawId = item.ingredientId;
+    const strippedMirrorId = rawId.startsWith('ing_') ? rawId.slice(4) : rawId;
     const byId = subRecipes.find(
-      (s) => s.id === item.ingredientId && s.id !== excludeSubRecipeId
+      (s) =>
+        (s.id === rawId || s.id === strippedMirrorId) &&
+        s.id !== excludeSubRecipeId
     );
     if (byId) return byId;
   }
@@ -453,6 +466,28 @@ export function findMatchingIngredient(
   }
 
   return undefined;
+}
+
+export function isPackagingIngredient(ing?: Ingredient, itemName?: string): boolean {
+  const cat = (ing?.category || '').trim().toLowerCase();
+  if (cat.includes('embalag') || cat.includes('descart') || cat.includes('kit viagem')) {
+    return true;
+  }
+  const name = (ing?.name || itemName || '').trim().toLowerCase();
+  if (
+    name.includes('kit viagem') ||
+    name.includes('embalagem') ||
+    name.includes('sacola') ||
+    name.includes('saco viagem') ||
+    name.includes('saco de talher') ||
+    name.includes('caixinha viagem') ||
+    name.includes('lacre viagem') ||
+    name.includes('lâmina de bandeja') ||
+    name.includes('lamina de bandeja')
+  ) {
+    return true;
+  }
+  return false;
 }
 
 export interface ResolveItemContext {
@@ -629,6 +664,20 @@ export function resolveRecipeItemUnitCost(
       ) || undefined;
   }
 
+  // Fallback token match against subRecipes ONLY if neither direct sub-recipe nor any ingredient matched
+  // (e.g., "massa Midi" matching a newly created sub-recipe "MASSA LIQUIDA MIDI" without mirror ingredient)
+  if (!sub && !ing && subRecipes && subRecipes.length > 0) {
+    const normName = (item.ingredientName || '').trim().toLowerCase();
+    const tokens = normName.split(/\s+/).filter((t) => t.length > 2);
+    if (tokens.length > 0) {
+      sub = subRecipes.find((s) => {
+        if (s.id === excludeSubRecipeId) return false;
+        const sNorm = s.name.trim().toLowerCase();
+        return tokens.every((t) => sNorm.includes(t));
+      });
+    }
+  }
+
   let unitCost = 0;
   let lossMultiplier = 1;
   let matchedId = item.ingredientId;
@@ -669,6 +718,144 @@ export function resolveRecipeItemUnitCost(
 }
 
 /**
+ * Verifica com precisão se um item da ficha técnica de produto corresponde à Sub-Receita informada
+ * (cobrindo ID direto, espelho `ing_sub_*`, nome exato ou apelido resolvido como "massa Mega" -> "MASSA LIQUIDA MEGA").
+ */
+export function doesRecipeItemMatchSubRecipe(
+  item: RecipeItem,
+  subRecipe: SubRecipe,
+  ingredients: Ingredient[],
+  subRecipes: SubRecipe[]
+): boolean {
+  if (item.itemType === 'product' || !!item.productId) return false;
+  if (item.ingredientId) {
+    if (item.ingredientId === subRecipe.id) return true;
+    if (item.ingredientId === `ing_${subRecipe.id}`) return true;
+    const mirror = ingredients.find(
+      (i) => i.id === item.ingredientId && i.isSubRecipe && i.subRecipeId === subRecipe.id
+    );
+    if (mirror) return true;
+  }
+  const itemNameNorm = (item.ingredientName || '').toLowerCase().trim();
+  const subNameNorm = (subRecipe.name || '').toLowerCase().trim();
+  if (itemNameNorm && subNameNorm && itemNameNorm === subNameNorm) return true;
+
+  const resolved = resolveRecipeItemUnitCost(item, ingredients, subRecipes);
+  return resolved.sub?.id === subRecipe.id;
+}
+
+/**
+ * Verifica com precisão se um item da ficha técnica de produto corresponde ao Insumo informado.
+ */
+export function doesRecipeItemMatchIngredient(
+  item: RecipeItem,
+  ingredient: Ingredient,
+  ingredients: Ingredient[],
+  subRecipes: SubRecipe[]
+): boolean {
+  if (item.itemType === 'product' || !!item.productId) return false;
+  if (item.ingredientId && item.ingredientId === ingredient.id) return true;
+  const itemNameNorm = (item.ingredientName || '').toLowerCase().trim();
+  const ingNameNorm = (ingredient.name || '').toLowerCase().trim();
+  if (itemNameNorm && ingNameNorm && itemNameNorm === ingNameNorm) return true;
+
+  const resolved = resolveRecipeItemUnitCost(item, ingredients, subRecipes);
+  return !resolved.sub && !resolved.prod && resolved.ing?.id === ingredient.id;
+}
+
+function splitAllChannelItemExcluding(
+  item: RecipeItem,
+  excludedChannel: 'delivery' | 'loja' | 'express'
+): RecipeItem[] {
+  const itemChan = item.channel || 'all';
+  if (itemChan !== 'all') {
+    return itemChan === excludedChannel ? [] : [item];
+  }
+  const remaining: Array<'delivery' | 'loja' | 'express'> = (
+    ['delivery', 'loja', 'express'] as const
+  ).filter((c) => c !== excludedChannel);
+  return remaining.map((ch) => ({ ...item, channel: ch }));
+}
+
+export function applyItemLinkToProduct(
+  product: Product,
+  matcher: (item: RecipeItem) => boolean,
+  newItem: RecipeItem,
+  targetFicha: 'all' | 'delivery' | 'loja' | 'express'
+): Product {
+  if (targetFicha === 'all') {
+    const keptItems = product.items.filter((it) => !matcher(it));
+    return {
+      ...product,
+      items: [...keptItems, { ...newItem, channel: 'all' }],
+    };
+  }
+
+  const nextItems: RecipeItem[] = [];
+  for (const it of product.items) {
+    if (!matcher(it)) {
+      nextItems.push(it);
+      continue;
+    }
+    const itChan = it.channel || 'all';
+    if (itChan === targetFicha) {
+      // Será substituído pelo item atualizado
+      continue;
+    }
+    if (itChan === 'all') {
+      nextItems.push(...splitAllChannelItemExcluding(it, targetFicha));
+    } else {
+      nextItems.push(it);
+    }
+  }
+  nextItems.push({ ...newItem, channel: targetFicha });
+
+  return {
+    ...product,
+    items: nextItems,
+  };
+}
+
+export function applyItemUnlinkFromProduct(
+  product: Product,
+  matcher: (item: RecipeItem) => boolean,
+  targetFicha: 'all' | 'delivery' | 'loja' | 'express'
+): { product: Product; changed: boolean } {
+  let changed = false;
+  if (targetFicha === 'all') {
+    const nextItems = product.items.filter((it) => {
+      if (matcher(it)) {
+        changed = true;
+        return false;
+      }
+      return true;
+    });
+    return { product: changed ? { ...product, items: nextItems } : product, changed };
+  }
+
+  const nextItems: RecipeItem[] = [];
+  for (const it of product.items) {
+    if (!matcher(it)) {
+      nextItems.push(it);
+      continue;
+    }
+    const itChan = it.channel || 'all';
+    if (itChan === targetFicha) {
+      changed = true;
+      continue;
+    }
+    if (itChan === 'all') {
+      changed = true;
+      nextItems.push(...splitAllChannelItemExcluding(it, targetFicha));
+    } else {
+      nextItems.push(it);
+    }
+  }
+
+  return { product: changed ? { ...product, items: nextItems } : product, changed };
+}
+
+/**
  * Mantém os itens espelho (`isSubRecipe: true`, ex: `ing_sub_2`) na Base de Custos
  * sempre 100% sincronizados com os custos reais de `Cálculo de Receitas` (`subRecipes`).
  */
@@ -679,25 +866,60 @@ export function syncMirrorIngredientsWithSubRecipes(
   if (!subRecipes || subRecipes.length === 0) return ingredients;
   const subById = new Map(subRecipes.map((s) => [s.id, s]));
   const subByName = new Map(subRecipes.map((s) => [s.name.toLowerCase().trim(), s]));
+  const mirroredSubIds = new Set<string>();
 
-  return ingredients.map((ing) => {
+  const updated = ingredients.map((ing) => {
     if (!ing.isSubRecipe) return ing;
     const matchedSub =
       (ing.subRecipeId ? subById.get(ing.subRecipeId) : undefined) ||
       subByName.get(ing.name.toLowerCase().trim());
 
     if (!matchedSub) return ing;
+    mirroredSubIds.add(matchedSub.id);
 
     const unitCost = Number((matchedSub.costPerUnit || 0).toFixed(4));
     const costPerKg = Number(
       ((matchedSub.costPerUnit || 0) * (matchedSub.unit === 'un' ? 1 : 1000)).toFixed(2)
     );
+    const mirrorUnit =
+      matchedSub.unit === 'g'
+        ? 'kg'
+        : matchedSub.unit === 'ml'
+        ? 'l'
+        : matchedSub.unit || 'un';
     return {
       ...ing,
+      name: matchedSub.name,
+      category: matchedSub.category,
+      unit: mirrorUnit,
+      subRecipeId: matchedSub.id,
       cost: unitCost,
       costPerKg,
     };
   });
+
+  // Garante que novas sub-receitas também tenham espelho sincronizado para consistência interna
+  for (const sub of subRecipes) {
+    if (mirroredSubIds.has(sub.id)) continue;
+    const unitCost = Number((sub.costPerUnit || 0).toFixed(4));
+    const costPerKg = Number(
+      ((sub.costPerUnit || 0) * (sub.unit === 'un' ? 1 : 1000)).toFixed(2)
+    );
+    const mirrorUnit =
+      sub.unit === 'g' ? 'kg' : sub.unit === 'ml' ? 'l' : sub.unit || 'un';
+    updated.push({
+      id: `ing_${sub.id}`,
+      name: sub.name,
+      category: sub.category || 'Receitas Próprias',
+      unit: mirrorUnit,
+      costPerKg,
+      cost: unitCost,
+      isSubRecipe: true,
+      subRecipeId: sub.id,
+    });
+  }
+
+  return updated;
 }
 
 /**
@@ -989,91 +1211,178 @@ export function propagateProductDependencies(
  * removendo subcategorias legadas ("Os Raízes", "Na vibe do...", "Geral", etc.),
  * corrigindo duplicados e garantindo as 7 Saladas Midi espelhadas nas Saladas Mega.
  */
-export function normalizeStoreCatalog(store: StoreData): StoreData {
-  if (store.catalogCleanedV2 === true) {
-    return store;
-  }
+export function normalizeStoreCatalog(rawStore: StoreData): StoreData {
+  let store = rawStore;
 
-  const rawProducts = store.products || [];
-  const hasSpecificMate = rawProducts.some(
-    (p) => p.id === 'prod_202' || p.id === 'prod_203' || p.name.toLowerCase().includes('mates da casa')
-  );
+  if (store.catalogCleanedV2 !== true) {
+    const rawProducts = store.products || [];
+    const hasSpecificMate = rawProducts.some(
+      (p) => p.id === 'prod_202' || p.id === 'prod_203' || p.name.toLowerCase().includes('mates da casa')
+    );
 
-  const normalizedProducts: Product[] = [];
-  for (const p of rawProducts) {
-    if (p.id === 'prod_193' && hasSpecificMate) {
-      continue;
+    const normalizedProducts: Product[] = [];
+    for (const p of rawProducts) {
+      if (p.id === 'prod_193' && hasSpecificMate) {
+        continue;
+      }
+
+      const rawClass = (p.classification || '').trim();
+      const mappedClass =
+        LEGACY_CLASSIFICATION_MAP[rawClass.toLowerCase()] || rawClass || 'Bebidas';
+
+      let nextName = p.name;
+      if (p.id === 'prod_5' && p.name.toLowerCase() === 'crepe classico') {
+        nextName = 'Crepe Mega Clássico';
+      } else if (p.id === 'prod_39' && p.name.toLowerCase() === 'crepe classico') {
+        nextName = 'Crepe Midi Clássico';
+      } else if (p.id === 'prod_133' && p.name.toLowerCase() === 'meia salada verde') {
+        nextName = 'Meia Salada Verde com Mostarda';
+      }
+
+      normalizedProducts.push({
+        ...p,
+        name: nextName,
+        classification: mappedClass,
+        category: mappedClass,
+      });
     }
 
-    const rawClass = (p.classification || '').trim();
-    const mappedClass =
-      LEGACY_CLASSIFICATION_MAP[rawClass.toLowerCase()] || rawClass || 'Bebidas';
-
-    let nextName = p.name;
-    if (p.id === 'prod_5' && p.name.toLowerCase() === 'crepe classico') {
-      nextName = 'Crepe Mega Clássico';
-    } else if (p.id === 'prod_39' && p.name.toLowerCase() === 'crepe classico') {
-      nextName = 'Crepe Midi Clássico';
-    } else if (p.id === 'prod_133' && p.name.toLowerCase() === 'meia salada verde') {
-      nextName = 'Meia Salada Verde com Mostarda';
-    }
-
-    normalizedProducts.push({
-      ...p,
-      name: nextName,
-      classification: mappedClass,
-      category: mappedClass,
-    });
-  }
-
-  // Garante as 7 Saladas Midi espelhando as 7 Saladas Mega
-  const missingMidiIds = ['prod_207', 'prod_208', 'prod_209'];
-  for (const mId of missingMidiIds) {
-    const template = INITIAL_PRODUCTS.find((ip) => ip.id === mId);
-    if (!template) continue;
-    const normTemplateName = template.name
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .toLowerCase()
-      .trim();
-    const exists = normalizedProducts.some((p) => {
-      const pNorm = p.name
+    // Garante as 7 Saladas Midi espelhando as 7 Saladas Mega
+    const missingMidiIds = ['prod_207', 'prod_208', 'prod_209'];
+    for (const mId of missingMidiIds) {
+      const template = INITIAL_PRODUCTS.find((ip) => ip.id === mId);
+      if (!template) continue;
+      const normTemplateName = template.name
         .normalize('NFD')
         .replace(/[\u0300-\u036f]/g, '')
         .toLowerCase()
         .trim();
-      return p.id === mId || pNorm === normTemplateName;
-    });
-    if (!exists) {
-      normalizedProducts.push(JSON.parse(JSON.stringify(template)));
+      const exists = normalizedProducts.some((p) => {
+        const pNorm = p.name
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLowerCase()
+          .trim();
+        return p.id === mId || pNorm === normTemplateName;
+      });
+      if (!exists) {
+        normalizedProducts.push(JSON.parse(JSON.stringify(template)));
+      }
     }
+
+    const nextCategories: string[] = [...DEFAULT_CATEGORIES];
+    const seenLower = new Set(nextCategories.map((c) => c.toLowerCase()));
+
+    for (const c of store.categories || []) {
+      const trimmed = (c || '').trim();
+      const lower = trimmed.toLowerCase();
+      if (!trimmed || LEGACY_REMOVED_CATEGORIES.has(lower) || seenLower.has(lower)) continue;
+      seenLower.add(lower);
+      nextCategories.push(trimmed);
+    }
+
+    for (const p of normalizedProducts) {
+      const trimmed = (p.classification || '').trim();
+      const lower = trimmed.toLowerCase();
+      if (!trimmed || LEGACY_REMOVED_CATEGORIES.has(lower) || seenLower.has(lower)) continue;
+      seenLower.add(lower);
+      nextCategories.push(trimmed);
+    }
+
+    store = {
+      ...store,
+      products: normalizedProducts,
+      categories: nextCategories,
+      catalogCleanedV2: true,
+    };
   }
 
-  const nextCategories: string[] = [...DEFAULT_CATEGORIES];
-  const seenLower = new Set(nextCategories.map((c) => c.toLowerCase()));
+  // Garante que "Kit Viagem" exista na Base de Custos (Embalagens Delivery)
+  if (store.packagingBaseMigratedV1 !== true) {
+    const existingIngs = store.ingredients || [];
+    const hasKitViagem = existingIngs.some(
+      (i) => i.id === 'ing_raw_51' || i.name.trim().toLowerCase() === 'kit viagem'
+    );
+    const customKitPrice =
+      store.markupConfig?.kitViagemCost &&
+      store.markupConfig.kitViagemCost > 0 &&
+      store.markupConfig.kitViagemCost !== 1.69
+        ? Number(store.markupConfig.kitViagemCost.toFixed(2))
+        : 0.81;
 
-  for (const c of store.categories || []) {
-    const trimmed = (c || '').trim();
-    const lower = trimmed.toLowerCase();
-    if (!trimmed || LEGACY_REMOVED_CATEGORIES.has(lower) || seenLower.has(lower)) continue;
-    seenLower.add(lower);
-    nextCategories.push(trimmed);
+    const nextIngredients = hasKitViagem
+      ? existingIngs
+      : [
+          ...existingIngs,
+          {
+            id: 'ing_raw_51',
+            name: 'Kit Viagem',
+            category: 'Embalagens Delivery',
+            unit: 'un',
+            costPerKg: customKitPrice,
+            cost: Number(customKitPrice.toFixed(4)),
+            isSubRecipe: false,
+          },
+        ];
+
+    store = {
+      ...store,
+      ingredients: nextIngredients,
+      packagingBaseMigratedV1: true,
+    };
   }
 
-  for (const p of normalizedProducts) {
-    const trimmed = (p.classification || '').trim();
-    const lower = trimmed.toLowerCase();
-    if (!trimmed || LEGACY_REMOVED_CATEGORIES.has(lower) || seenLower.has(lower)) continue;
-    seenLower.add(lower);
-    nextCategories.push(trimmed);
+  // Garante que "Kit Viagem" (channel: 'delivery') esteja vinculado aos produtos padrão para preservar o +R$ 0,81 no Delivery
+  if (store.kitViagemDeliveryLinkedV1 !== true) {
+    const kitIng = (store.ingredients || []).find(
+      (i) => i.id === 'ing_raw_51' || i.name.trim().toLowerCase() === 'kit viagem'
+    );
+    const nextProducts = kitIng
+      ? (store.products || []).map((p) => {
+          const items = p.items || [];
+          const hasKitViagem = items.some(
+            (it) =>
+              it.ingredientId === kitIng.id ||
+              (it.ingredientName || '').trim().toLowerCase().includes('kit viagem')
+          );
+          const hasChildProducts = items.some(
+            (it) => it.itemType === 'product' || !!it.productId
+          );
+          if (hasKitViagem || hasChildProducts) return p;
+
+          const unitCost =
+            kitIng.cost && kitIng.cost > 0
+              ? kitIng.cost
+              : kitIng.costPerKg && kitIng.costPerKg > 0
+              ? kitIng.costPerKg
+              : 0.81;
+
+          return {
+            ...p,
+            items: [
+              ...items,
+              {
+                ingredientId: kitIng.id,
+                ingredientName: kitIng.name,
+                weight: 1,
+                unit: 'un',
+                cost: Number(unitCost.toFixed(2)),
+                channel: 'delivery' as const,
+                itemType: 'ingredient' as const,
+              },
+            ],
+          };
+        })
+      : store.products || [];
+
+    store = {
+      ...store,
+      products: nextProducts,
+      kitViagemDeliveryLinkedV1: true,
+    };
   }
 
-  return {
-    ...store,
-    products: normalizedProducts,
-    categories: nextCategories,
-    catalogCleanedV2: true,
-  };
+  return store;
 }
 
 /**
@@ -1132,6 +1441,8 @@ export function loadInitialState(): AppState {
         markupConfig: JSON.parse(JSON.stringify(defaultData.markupConfig)),
         categories: JSON.parse(JSON.stringify(defaultData.categories)),
         catalogCleanedV2: true,
+        packagingBaseMigratedV1: true,
+        kitViagemDeliveryLinkedV1: false,
       };
       stores[store.id] = recalculateAllStoreData(rawStore);
     }
@@ -1236,6 +1547,8 @@ export function saveStateToLocal(state: AppState) {
       markupConfig: state.markupConfig,
       categories: state.categories,
       catalogCleanedV2: true,
+      packagingBaseMigratedV1: true,
+      kitViagemDeliveryLinkedV1: true,
     },
   };
 
@@ -1358,6 +1671,8 @@ export async function syncStateToFirebase(state: AppState): Promise<boolean> {
         markupConfig: state.markupConfig,
         categories: state.categories,
         catalogCleanedV2: true,
+        packagingBaseMigratedV1: true,
+        kitViagemDeliveryLinkedV1: true,
       },
     };
 
@@ -1536,7 +1851,29 @@ export function calculateProductPricing(
   nextVisited.add(product.id);
 
   let custoInsumos = 0;
+  let custoEmbalagem = 0;
   for (const item of channelItems) {
+    const isProductItem = item.itemType === 'product' || !!item.productId;
+    if (isProductItem && allProducts) {
+      const childProd = findMatchingProduct(item, allProducts, nextVisited);
+      if (childProd) {
+        const qty = item.weight ?? 0;
+        const childMetrics = calculateProductPricing(
+          childProd,
+          ingredients,
+          channel,
+          markupConfig,
+          undefined,
+          subRecipes,
+          allProducts,
+          nextVisited
+        );
+        custoInsumos += childMetrics.custoInsumos * qty;
+        custoEmbalagem += childMetrics.custoKitViagem * qty;
+        continue;
+      }
+    }
+
     const resolved = resolveRecipeItemUnitCost(
       item,
       ingredients,
@@ -1551,25 +1888,27 @@ export function calculateProductPricing(
           }
         : undefined
     );
-    custoInsumos += resolved.calculatedCost;
+
+    if (!resolved.sub && !resolved.prod && isPackagingIngredient(resolved.ing, item.ingredientName)) {
+      custoEmbalagem += resolved.calculatedCost;
+    } else {
+      custoInsumos += resolved.calculatedCost;
+    }
   }
 
-  // Kit viagem ou embalagem salao
-  const custoKitViagem =
-    channel === 'delivery' ? markupConfig.kitViagemCost : markupConfig.embalagemLojaCost;
+  // Embalagens / Kit Viagem agora são puxados exclusivamente dos itens da Base de Custos na ficha técnica
+  const custoKitViagem = custoEmbalagem;
   const custoTotalBase = custoInsumos + custoKitViagem;
 
   // Markup rules:
-  // If globalMarkupOverride is passed (> 0), use that single markup for all products!
-  // Else if product.targetMarkup > 1, use it. Otherwise use channel calculated markup.
+  // If globalMarkupOverride is passed (> 0), use that single override;
+  // Otherwise ALWAYS follow the active channel markup configured in the Markup tab!
   const channelMarkup =
     channel === 'delivery' ? markupConfig.delivery.markup : markupConfig.store.markup;
 
   const markupAplicado =
     globalMarkupOverride && globalMarkupOverride > 0
       ? globalMarkupOverride
-      : product.targetMarkup && product.targetMarkup > 1
-      ? product.targetMarkup
       : channelMarkup;
 
   // Formula: sugestao de preco = (custo de insumo + custo kit viagem) * Markup

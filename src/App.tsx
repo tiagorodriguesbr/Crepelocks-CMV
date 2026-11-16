@@ -222,6 +222,9 @@ export default function App() {
           subRecipes: s.subRecipes,
           markupConfig: s.markupConfig,
           categories: s.categories,
+          catalogCleanedV2: true,
+          packagingBaseMigratedV1: true,
+          kitViagemDeliveryLinkedV1: true,
         },
       };
 
@@ -252,6 +255,9 @@ export default function App() {
         subRecipes: JSON.parse(JSON.stringify(s.subRecipes)),
         markupConfig: JSON.parse(JSON.stringify(s.markupConfig)),
         categories: JSON.parse(JSON.stringify(s.categories)),
+        catalogCleanedV2: true,
+        packagingBaseMigratedV1: true,
+        kitViagemDeliveryLinkedV1: true,
       };
 
       const updatedStores = {
@@ -264,6 +270,9 @@ export default function App() {
           subRecipes: s.subRecipes,
           markupConfig: s.markupConfig,
           categories: s.categories,
+          catalogCleanedV2: true,
+          packagingBaseMigratedV1: true,
+          kitViagemDeliveryLinkedV1: true,
         },
         [newStoreId]: replicatedStore,
       };
@@ -444,27 +453,18 @@ export default function App() {
     });
   };
 
-  // Markup Config updates
+  // Markup Config updates (aplica imediatamente em tempo real sem travar digitação)
   const handleUpdateMarkupConfig = (newConfig: MarkupConfig) => {
-    with2FA('Alterar parâmetros de Markup', () => {
-      updateStateAndPersist((s) => ({
-        ...s,
-        markupConfig: newConfig,
-        products: propagateProductDependencies(
-          s.products,
-          s.ingredients,
-          s.subRecipes,
-          newConfig
-        ),
-      }));
-      addAuditEntry(
-        'TAXA_ALTERADA',
-        'Taxa',
-        'Markup Geral',
-        `Delivery: ${newConfig.delivery.markup.toFixed(2)} | Loja: ${newConfig.store.markup.toFixed(2)}`
-      );
-      showToast('Novos parâmetros de Markup salvos com sucesso.');
-    });
+    updateStateAndPersist((s) => ({
+      ...s,
+      markupConfig: newConfig,
+      products: propagateProductDependencies(
+        s.products,
+        s.ingredients,
+        s.subRecipes,
+        newConfig
+      ),
+    }));
   };
 
   // Recipe management
@@ -490,6 +490,7 @@ export default function App() {
   };
 
   const handleBatchUpdateProducts = (updatedProducts: Product[]) => {
+    if (!updatedProducts || updatedProducts.length === 0) return;
     updateStateAndPersist((s) => {
       const updateMap = new Map(updatedProducts.map((p) => [p.id, p]));
       const replaced = s.products.map((p) => updateMap.get(p.id) || p);
@@ -507,9 +508,9 @@ export default function App() {
       'FICHA_EDITADA',
       'Produto',
       'Vinculação em lote',
-      `${updatedProducts.length} produtos atualizados com insumos da Base de Custos`
+      `${updatedProducts.length} produtos atualizados em lote com fichas técnicas recalculadas`
     );
-    showToast(`${updatedProducts.length} produtos atualizados com sucesso!`);
+    showToast(`${updatedProducts.length} produto(s) atualizado(s) com sucesso!`);
   };
 
   const handleAddProduct = (newProd: Product) => {
@@ -527,6 +528,24 @@ export default function App() {
     });
     addAuditEntry('FICHA_CRIADA', 'Produto', newProd.name, 'Nova ficha técnica criada');
     showToast(`Produto "${newProd.name}" cadastrado com sucesso.`);
+  };
+
+  const handleReorderProducts = (draggedId: string, targetId: string) => {
+    if (!canEdit || draggedId === targetId) return;
+    updateStateAndPersist((s) => {
+      const fromIndex = s.products.findIndex((p) => p.id === draggedId);
+      const toIndex = s.products.findIndex((p) => p.id === targetId);
+      if (fromIndex === -1 || toIndex === -1 || fromIndex === toIndex) return s;
+
+      const reordered = [...s.products];
+      const [moved] = reordered.splice(fromIndex, 1);
+      reordered.splice(toIndex, 0, moved);
+      return {
+        ...s,
+        products: reordered,
+      };
+    });
+    showToast('Ordem dos produtos atualizada.');
   };
 
   const handleDeleteProduct = (productId: string) => {
@@ -624,15 +643,19 @@ export default function App() {
     with2FA(`Excluir a receita/base "${target?.name || id}"`, () => {
       updateStateAndPersist((s) => {
         const nextSubRecipes = s.subRecipes.filter((sr) => sr.id !== id);
+        const nextIngredients = s.ingredients.filter(
+          (i) => !(i.isSubRecipe && (i.subRecipeId === id || i.id === `ing_${id}`))
+        );
         const nextProducts = propagateProductDependencies(
           s.products,
-          s.ingredients,
+          nextIngredients,
           nextSubRecipes,
           s.markupConfig
         );
         return {
           ...s,
           subRecipes: nextSubRecipes,
+          ingredients: nextIngredients,
           products: nextProducts,
         };
       });
@@ -1068,6 +1091,7 @@ export default function App() {
               onUpdateProduct={handleUpdateProduct}
               onAddProduct={handleAddProduct}
               onDeleteProduct={handleDeleteProduct}
+              onReorderProducts={handleReorderProducts}
               canEdit={canEdit}
             />
           )}
@@ -1111,6 +1135,7 @@ export default function App() {
               onUpdateProduct={handleUpdateProduct}
               onAddProduct={handleAddProduct}
               onDeleteProduct={handleDeleteProduct}
+              onReorderProducts={handleReorderProducts}
               canEdit={canEdit}
             />
           )}
@@ -1121,10 +1146,12 @@ export default function App() {
               subRecipes={appState.subRecipes}
               ingredients={appState.ingredients}
               products={appState.products}
+              categories={appState.categories}
               onUpdateSubRecipe={handleUpdateSubRecipe}
               onAddSubRecipe={handleAddSubRecipe}
               onDeleteSubRecipe={handleDeleteSubRecipe}
               onUpdateProduct={handleUpdateProduct}
+              onBatchUpdateProducts={handleBatchUpdateProducts}
               canEdit={canEdit}
             />
           )}
@@ -1133,7 +1160,9 @@ export default function App() {
           {currentTab === 'ingredients' && (
             <IngredientsView
               ingredients={appState.ingredients}
+              subRecipes={appState.subRecipes}
               products={appState.products}
+              categories={appState.categories}
               onUpdateProduct={handleUpdateProduct}
               onBatchUpdateProducts={handleBatchUpdateProducts}
               onUpdateIngredient={handleUpdateIngredient}

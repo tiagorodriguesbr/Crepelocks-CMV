@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import { Product, Ingredient, SubRecipe } from '../data/initialData';
 import { MarkupConfig, calculateProductPricing, DEFAULT_CATEGORIES } from '../services/storage';
 import { ConfirmModal } from './ConfirmModal';
@@ -16,6 +16,7 @@ import {
   X,
   Zap,
   Tag,
+  GripVertical,
 } from 'lucide-react';
 
 interface PricingViewProps {
@@ -34,6 +35,7 @@ interface PricingViewProps {
   onUpdateProduct: (product: Product) => void;
   onAddProduct: (product: Product) => void;
   onDeleteProduct: (productId: string) => void;
+  onReorderProducts?: (draggedId: string, targetId: string) => void;
   canEdit: boolean;
 }
 
@@ -48,6 +50,7 @@ export const PricingView: React.FC<PricingViewProps> = ({
   onUpdateProduct,
   onAddProduct,
   onDeleteProduct,
+  onReorderProducts,
   canEdit,
 }) => {
   // 3 sub-tabs: Delivery (iFood), Loja Física e Express
@@ -79,6 +82,11 @@ export const PricingView: React.FC<PricingViewProps> = ({
   const [editingDiscountId, setEditingDiscountId] = useState<string | null>(null);
   const [editDiscountType, setEditDiscountType] = useState<'percent' | 'fixed'>('percent');
   const [editDiscountValue, setEditDiscountValue] = useState<string>('0');
+
+  // Drag and drop reordering state
+  const [draggedProductId, setDraggedProductId] = useState<string | null>(null);
+  const [dragOverProductId, setDragOverProductId] = useState<string | null>(null);
+  const justDraggedRef = useRef(false);
 
   // Modal: Add new product
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -112,11 +120,11 @@ export const PricingView: React.FC<PricingViewProps> = ({
     return list;
   }, [products, categories]);
 
-  // Active channel calculated markup default
+  // Active channel calculated markup default (sempre acompanha o valor vigente da aba Markup)
   const activeMarkupDefault =
     activeChannel === 'delivery'
-      ? markupConfig.cards?.delivery?.markupDivisor || markupConfig.delivery.markup
-      : markupConfig.cards?.store?.markupDivisor || markupConfig.store.markup;
+      ? markupConfig.delivery?.markup || markupConfig.cards?.delivery?.markupDivisor || 4.61
+      : markupConfig.store?.markup || markupConfig.cards?.store?.markupDivisor || 4.17;
 
   const currentActiveMarkup =
     parseFloat(globalMarkupInput) > 0 ? parseFloat(globalMarkupInput) : activeMarkupDefault;
@@ -142,15 +150,15 @@ export const PricingView: React.FC<PricingViewProps> = ({
     if (!p) return;
 
     if (activeChannel === 'delivery') {
-      onUpdateProductPrice(p.id, p.storePrice, newPrice, currentActiveMarkup);
+      onUpdateProductPrice(p.id, p.storePrice, newPrice, 0);
     } else {
-      onUpdateProductPrice(p.id, newPrice, p.ifoodPrice, currentActiveMarkup);
+      onUpdateProductPrice(p.id, newPrice, p.ifoodPrice, 0);
     }
   };
 
   // Start editing product name and category
   const startEditingName = (p: Product) => {
-    if (!canEdit) return;
+    if (!canEdit || justDraggedRef.current) return;
     setEditingNameId(p.id);
     setEditNameVal(p.name);
     setEditCatVal(p.classification || classifications[0] || DEFAULT_CATEGORIES[0]);
@@ -233,9 +241,9 @@ export const PricingView: React.FC<PricingViewProps> = ({
       variant: 'primary',
       action: () => {
         if (activeChannel === 'delivery') {
-          onUpdateProductPrice(p.id, p.storePrice, rounded, p.targetMarkup);
+          onUpdateProductPrice(p.id, p.storePrice, rounded, 0);
         } else {
-          onUpdateProductPrice(p.id, rounded, p.ifoodPrice, p.targetMarkup);
+          onUpdateProductPrice(p.id, rounded, p.ifoodPrice, 0);
         }
       },
     });
@@ -263,7 +271,7 @@ export const PricingView: React.FC<PricingViewProps> = ({
       packagingItems: [],
       storePrice: newProductStorePrice,
       ifoodPrice: newProductIfoodPrice,
-      targetMarkup: currentActiveMarkup,
+      targetMarkup: 0,
     };
 
     setIsAddModalOpen(false);
@@ -293,7 +301,10 @@ export const PricingView: React.FC<PricingViewProps> = ({
       message: `Deseja alternar a tabela de "${channelTabLabels[activeChannel]}" para "${channelTabLabels[nextChannel]}"?`,
       confirmLabel: 'Confirmar Troca de Canal',
       variant: 'primary',
-      action: () => setActiveChannel(nextChannel),
+      action: () => {
+        setActiveChannel(nextChannel);
+        setGlobalMarkupInput('');
+      },
     });
   };
 
@@ -347,39 +358,51 @@ export const PricingView: React.FC<PricingViewProps> = ({
             <span>Markup Geral Aplicado:</span>
           </div>
 
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1.5">
             <input
               type="number"
-              step="0.05"
+              step="0.01"
               placeholder={activeMarkupDefault.toFixed(2)}
               value={globalMarkupInput}
               onChange={(e) => setGlobalMarkupInput(e.target.value)}
               className="w-20 px-2 py-1 text-center font-mono font-extrabold text-xs bg-white dark:bg-slate-900 border border-red-500 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none"
+              title="Deixe em branco para seguir automaticamente o valor da aba Markup"
             />
             <span className="text-xs font-mono font-bold text-slate-400">x</span>
-            {globalMarkupInput && (
+            {globalMarkupInput ? (
               <button
                 onClick={() => setGlobalMarkupInput('')}
-                className="text-[10px] text-slate-400 hover:text-slate-600 ml-1 underline cursor-pointer"
-                title="Restaurar padrão do canal"
+                className="text-[10px] text-amber-600 dark:text-amber-400 font-semibold ml-1 underline cursor-pointer"
+                title="Voltar a seguir o valor configurado na aba Markup"
               >
-                Reset
+                Voltar p/ Markup ({activeMarkupDefault.toFixed(2)}x)
               </button>
+            ) : (
+              <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300">
+                Sincronizado c/ aba Markup ({activeMarkupDefault.toFixed(2)}x)
+              </span>
             )}
           </div>
 
           {/* Quick preset chips from 4 cards */}
           <div className="hidden sm:flex items-center gap-1 text-[10px]">
-            {cardPresets.map((pr) => (
-              <button
-                key={pr.label}
-                onClick={() => setGlobalMarkupInput(pr.val.toFixed(2))}
-                className="px-2 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-red-500 hover:text-white transition font-mono cursor-pointer"
-                title={`Usar ${pr.label} (${pr.val.toFixed(2)})`}
-              >
-                {pr.val.toFixed(2)}
-              </button>
-            ))}
+            {cardPresets.map((pr) => {
+              const isCurrent = Math.abs(currentActiveMarkup - pr.val) < 0.005;
+              return (
+                <button
+                  key={pr.label}
+                  onClick={() => setGlobalMarkupInput(pr.val.toFixed(2))}
+                  className={`px-2 py-0.5 rounded transition font-mono cursor-pointer ${
+                    isCurrent
+                      ? 'bg-red-600 text-white font-bold'
+                      : 'bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-red-500 hover:text-white'
+                  }`}
+                  title={`Testar ${pr.label} (${pr.val.toFixed(2)}x) nesta tela`}
+                >
+                  {pr.val.toFixed(2)}
+                </button>
+              );
+            })}
           </div>
 
           <span className="text-[10px] text-slate-400">(Aplica em todos os itens)</span>
@@ -505,10 +528,25 @@ export const PricingView: React.FC<PricingViewProps> = ({
           <table className="w-full text-left text-sm border-collapse">
             <thead className="sticky top-0 z-10 bg-slate-100 dark:bg-slate-800/90 backdrop-blur-xs border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 text-xs uppercase tracking-wider font-semibold">
               <tr>
+                {canEdit && onReorderProducts && (
+                  <th
+                    className="py-3.5 pl-3 pr-1 w-9 text-center text-slate-400"
+                    title="Arraste as linhas para reordenar"
+                  >
+                    <GripVertical className="w-3.5 h-3.5 mx-auto opacity-60" />
+                  </th>
+                )}
                 <th className="py-3.5 px-4">Produto / Categoria (Clique p/ Editar)</th>
                 <th className="py-3.5 px-3 text-right">Custo Insumos</th>
                 <th className="py-3.5 px-3 text-right">
-                  {activeChannel === 'delivery' ? 'Kit Viagem' : 'Embalagem Salão'}
+                  {activeChannel === 'delivery'
+                    ? 'Emb. Delivery (Base)'
+                    : activeChannel === 'express'
+                    ? 'Emb. Express (Base)'
+                    : 'Emb. Salão (Base)'}
+                </th>
+                <th className="py-3.5 px-3 text-right" title="Soma de Custo Insumos + Embalagens da Ficha Técnica">
+                  Custo Total
                 </th>
                 <th className="py-3.5 px-3 text-right bg-amber-50/50 dark:bg-amber-950/20">
                   Sugestão de Preço
@@ -531,12 +569,12 @@ export const PricingView: React.FC<PricingViewProps> = ({
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 font-normal">
               {filteredProducts.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="py-12 text-center text-slate-400">
+                  <td colSpan={canEdit && onReorderProducts ? 11 : 10} className="py-12 text-center text-slate-400">
                     Nenhum produto encontrado com os filtros atuais.
                   </td>
                 </tr>
               ) : (
-                filteredProducts.map((p) => {
+                filteredProducts.map((p, rowIdx) => {
                   const metrics = calculateProductPricing(
                     p,
                     ingredients,
@@ -552,11 +590,82 @@ export const PricingView: React.FC<PricingViewProps> = ({
                     (it) => it.itemType === 'product' || !!it.productId
                   ).length;
 
+                  const canDragRow =
+                    canEdit && !!onReorderProducts && !isEditingName && !isEditingDiscount;
+                  const isBeingDragged = draggedProductId === p.id;
+                  const isDropTarget = dragOverProductId === p.id && draggedProductId !== p.id;
+                  const draggedVisibleIdx = draggedProductId
+                    ? filteredProducts.findIndex((fp) => fp.id === draggedProductId)
+                    : -1;
+                  const dropShadowClass = isDropTarget
+                    ? draggedVisibleIdx > rowIdx
+                      ? 'bg-red-50/70 dark:bg-red-950/30 shadow-[inset_0_3px_0_0_#dc2626]'
+                      : 'bg-red-50/70 dark:bg-red-950/30 shadow-[inset_0_-3px_0_0_#dc2626]'
+                    : '';
+
                   return (
                     <tr
                       key={p.id}
-                      className="hover:bg-slate-50/80 dark:hover:bg-slate-800/30 transition-colors"
+                      draggable={canDragRow}
+                      onDragStart={(e) => {
+                        if (!canDragRow) {
+                          e.preventDefault();
+                          return;
+                        }
+                        justDraggedRef.current = true;
+                        setDraggedProductId(p.id);
+                        e.dataTransfer.effectAllowed = 'move';
+                        e.dataTransfer.setData('text/plain', p.id);
+                      }}
+                      onDragOver={(e) => {
+                        if (!canDragRow || !draggedProductId || draggedProductId === p.id) return;
+                        e.preventDefault();
+                        e.dataTransfer.dropEffect = 'move';
+                        if (dragOverProductId !== p.id) {
+                          setDragOverProductId(p.id);
+                        }
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        const sourceId = draggedProductId || e.dataTransfer.getData('text/plain');
+                        if (sourceId && sourceId !== p.id && onReorderProducts) {
+                          onReorderProducts(sourceId, p.id);
+                        }
+                        setDraggedProductId(null);
+                        setDragOverProductId(null);
+                        setTimeout(() => {
+                          justDraggedRef.current = false;
+                        }, 120);
+                      }}
+                      onDragEnd={() => {
+                        setDraggedProductId(null);
+                        setDragOverProductId(null);
+                        setTimeout(() => {
+                          justDraggedRef.current = false;
+                        }, 120);
+                      }}
+                      className={`transition-colors ${
+                        isBeingDragged
+                          ? 'opacity-45 bg-slate-100 dark:bg-slate-800/80'
+                          : isDropTarget
+                          ? dropShadowClass
+                          : 'hover:bg-slate-50/80 dark:hover:bg-slate-800/30'
+                      }`}
                     >
+                      {canEdit && onReorderProducts && (
+                        <td
+                          className="py-3 pl-3 pr-1 text-center align-middle"
+                          title="Arraste para reordenar este produto"
+                        >
+                          <span
+                            className={`inline-flex items-center justify-center p-1 rounded text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 ${
+                              canDragRow ? 'cursor-grab active:cursor-grabbing' : 'opacity-30'
+                            }`}
+                          >
+                            <GripVertical className="w-4 h-4" />
+                          </span>
+                        </td>
+                      )}
                       {/* Product Name & Category with direct click-to-edit autonomy */}
                       <td className="py-3 px-4">
                         {isEditingName ? (
@@ -628,6 +737,11 @@ export const PricingView: React.FC<PricingViewProps> = ({
                       {/* Custo Kit Viagem / Embalagem */}
                       <td className="py-3 px-3 text-right font-mono text-slate-500 dark:text-slate-400 tabular-nums text-xs">
                         R$ {metrics.custoKitViagem.toFixed(2)}
+                      </td>
+
+                      {/* Custo Total Base (Insumos + Embalagem) */}
+                      <td className="py-3 px-3 text-right font-mono font-bold text-slate-900 dark:text-slate-100 tabular-nums">
+                        R$ {metrics.custoTotalBase.toFixed(2)}
                       </td>
 
                       {/* Sugestao de Preco */}
@@ -786,6 +900,12 @@ export const PricingView: React.FC<PricingViewProps> = ({
             </tbody>
           </table>
         </div>
+        {canEdit && onReorderProducts && filteredProducts.length > 1 && (
+          <div className="px-4 py-2.5 border-t border-slate-100 dark:border-slate-800/80 bg-slate-50/60 dark:bg-slate-900/60 text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+            <GripVertical className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+            <span>Dica: clique e arraste qualquer linha para reordenar os produtos na tabela.</span>
+          </div>
+        )}
       </div>
 
       {/* Modal: Adicionar Novo Produto ao Cardápio */}

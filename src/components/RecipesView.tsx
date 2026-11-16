@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import { Product, Ingredient, RecipeItem, SubRecipe } from '../data/initialData';
 import {
   MarkupConfig,
@@ -11,6 +11,7 @@ import {
   getProductItemsForChannel,
   materializeExpressRecipeItems,
   wouldCreateProductCycle,
+  isPackagingIngredient,
 } from '../services/storage';
 import { ConfirmModal } from './ConfirmModal';
 import {
@@ -29,6 +30,7 @@ import {
   Tag,
   Package,
   Percent,
+  GripVertical,
 } from 'lucide-react';
 
 interface RecipesViewProps {
@@ -41,6 +43,7 @@ interface RecipesViewProps {
   onUpdateProduct: (product: Product) => void;
   onAddProduct: (product: Product) => void;
   onDeleteProduct: (productId: string) => void;
+  onReorderProducts?: (draggedId: string, targetId: string) => void;
   canEdit: boolean;
 }
 
@@ -54,6 +57,7 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
   onUpdateProduct,
   onAddProduct,
   onDeleteProduct,
+  onReorderProducts,
   canEdit,
 }) => {
   // 3 sub-tabs requested by user:
@@ -87,6 +91,11 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
   const [isCreatingNew, setIsCreatingNew] = useState(false);
   const [newProdName, setNewProdName] = useState('');
   const [newProdClass, setNewProdClass] = useState(categories[0] || DEFAULT_CATEGORIES[0]);
+
+  // Drag and drop reordering state
+  const [draggedProductId, setDraggedProductId] = useState<string | null>(null);
+  const [dragOverProductId, setDragOverProductId] = useState<string | null>(null);
+  const justDraggedRef = useRef(false);
 
   // Unsaved changes & generic confirm modal state
   const [hasUnsavedRecipeChanges, setHasUnsavedRecipeChanges] = useState<boolean>(false);
@@ -554,10 +563,7 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
           packagingItems: [],
           storePrice: 38,
           ifoodPrice: 42,
-          targetMarkup:
-            activeFichaTab === 'delivery'
-              ? markupConfig.delivery.markup
-              : markupConfig.store.markup,
+          targetMarkup: 0,
         };
 
         onAddProduct(newProd);
@@ -753,12 +759,25 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
           <table className="w-full text-left text-sm border-collapse">
             <thead>
               <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 text-xs font-semibold">
+                {canEdit && onReorderProducts && (
+                  <th
+                    className="py-4 pl-3 pr-1 w-9 text-center"
+                    title="Arraste as linhas para reordenar"
+                  >
+                    <GripVertical className="w-3.5 h-3.5 mx-auto opacity-60" />
+                  </th>
+                )}
                 <th className="py-4 px-6">Produto</th>
                 <th className="py-4 px-4">Categoria</th>
                 <th className="py-4 px-4 text-right">Custo insumos</th>
                 <th className="py-4 px-4 text-right">
-                  {activeFichaTab === 'delivery' ? 'Embalagem delivery' : 'Embalagem salão'}
+                  {activeFichaTab === 'delivery'
+                    ? 'Emb. delivery (Base)'
+                    : activeFichaTab === 'express'
+                    ? 'Emb. express (Base)'
+                    : 'Emb. salão (Base)'}
                 </th>
+                <th className="py-4 px-4 text-right">Custo total</th>
                 <th className="py-4 px-4 text-right">Preço venda*</th>
                 <th className="py-4 px-6 text-center">CMV real</th>
                 <th className="py-4 px-4 text-center w-24">Composição</th>
@@ -767,12 +786,12 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 font-normal">
               {filteredProducts.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-12 text-center text-slate-400">
+                  <td colSpan={canEdit && onReorderProducts ? 9 : 8} className="py-12 text-center text-slate-400">
                     Nenhum produto encontrado com os filtros selecionados.
                   </td>
                 </tr>
               ) : (
-                filteredProducts.map((p) => {
+                filteredProducts.map((p, rowIdx) => {
                   const pMetrics = calculateProductPricing(
                     p,
                     ingredients,
@@ -798,10 +817,61 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
                     (it) => it.itemType === 'product' || !!it.productId
                   ).length;
 
+                  const canDragRow = canEdit && !!onReorderProducts;
+                  const isBeingDragged = draggedProductId === p.id;
+                  const isDropTarget = dragOverProductId === p.id && draggedProductId !== p.id;
+                  const draggedVisibleIdx = draggedProductId
+                    ? filteredProducts.findIndex((fp) => fp.id === draggedProductId)
+                    : -1;
+                  const dropShadowClass = isDropTarget
+                    ? draggedVisibleIdx > rowIdx
+                      ? 'bg-red-50/70 dark:bg-red-950/30 shadow-[inset_0_3px_0_0_#dc2626]'
+                      : 'bg-red-50/70 dark:bg-red-950/30 shadow-[inset_0_-3px_0_0_#dc2626]'
+                    : '';
+
                   return (
                     <tr
                       key={p.id}
+                      draggable={canDragRow}
+                      onDragStart={(e) => {
+                        if (!canDragRow) {
+                          e.preventDefault();
+                          return;
+                        }
+                        justDraggedRef.current = true;
+                        setDraggedProductId(p.id);
+                        e.dataTransfer.effectAllowed = 'move';
+                        e.dataTransfer.setData('text/plain', p.id);
+                      }}
+                      onDragOver={(e) => {
+                        if (!canDragRow || !draggedProductId || draggedProductId === p.id) return;
+                        e.preventDefault();
+                        e.dataTransfer.dropEffect = 'move';
+                        if (dragOverProductId !== p.id) {
+                          setDragOverProductId(p.id);
+                        }
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        const sourceId = draggedProductId || e.dataTransfer.getData('text/plain');
+                        if (sourceId && sourceId !== p.id && onReorderProducts) {
+                          onReorderProducts(sourceId, p.id);
+                        }
+                        setDraggedProductId(null);
+                        setDragOverProductId(null);
+                        setTimeout(() => {
+                          justDraggedRef.current = false;
+                        }, 120);
+                      }}
+                      onDragEnd={() => {
+                        setDraggedProductId(null);
+                        setDragOverProductId(null);
+                        setTimeout(() => {
+                          justDraggedRef.current = false;
+                        }, 120);
+                      }}
                       onClick={() => {
+                        if (justDraggedRef.current) return;
                         setSelectedProduct(
                           recalculateProductItemsCost(
                             p,
@@ -815,8 +885,25 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
                         setIsEditingRecipeName(false);
                         setHasUnsavedRecipeChanges(false);
                       }}
-                      className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition cursor-pointer group"
+                      className={`transition cursor-pointer group ${
+                        isBeingDragged
+                          ? 'opacity-45 bg-slate-100 dark:bg-slate-800/80'
+                          : isDropTarget
+                          ? dropShadowClass
+                          : 'hover:bg-slate-50/80 dark:hover:bg-slate-800/40'
+                      }`}
                     >
+                      {canEdit && onReorderProducts && (
+                        <td
+                          onClick={(e) => e.stopPropagation()}
+                          className="py-4 pl-3 pr-1 text-center align-middle"
+                          title="Arraste para reordenar este produto"
+                        >
+                          <span className="inline-flex items-center justify-center p-1 rounded text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-grab active:cursor-grabbing">
+                            <GripVertical className="w-4 h-4" />
+                          </span>
+                        </td>
+                      )}
                       {/* Produto */}
                       <td className="py-4 px-6 font-bold text-slate-900 dark:text-slate-100 group-hover:text-red-600 dark:group-hover:text-red-400 transition-colors">
                         <div className="flex items-center gap-2 flex-wrap">
@@ -847,6 +934,11 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
                       {/* Embalagem delivery */}
                       <td className="py-4 px-4 text-right font-mono tabular-nums text-slate-600 dark:text-slate-300">
                         R$ {pMetrics.custoKitViagem.toFixed(2)}
+                      </td>
+
+                      {/* Custo Total Base */}
+                      <td className="py-4 px-4 text-right font-mono tabular-nums font-bold text-slate-900 dark:text-slate-100">
+                        R$ {pMetrics.custoTotalBase.toFixed(2)}
                       </td>
 
                       {/* Preço atual* */}
@@ -893,7 +985,7 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
 
         {/* Footnote matching user screenshot */}
         <div className="p-4 border-t border-slate-100 dark:border-slate-800/80 bg-slate-50/50 dark:bg-slate-900/50 text-[11px] text-slate-400">
-          *Clique em qualquer crepe na tabela para abrir e editar a composição completa de insumos, gramaturas e recheios.
+          *Clique em qualquer item na tabela para abrir e editar a composição completa. {canEdit && onReorderProducts ? 'Clique e arraste uma linha pelo ícone ⋮⋮ para reordenar os produtos.' : ''}
         </div>
       </div>
 
@@ -978,7 +1070,7 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
             {/* Technical Cost Summary KPIs & Combo Discount Bar */}
             {activeMetrics && (
               <div className="py-4 border-b border-slate-200 dark:border-slate-800 shrink-0 space-y-3">
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
                   <div className="p-3 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-800">
                     <div className="text-[10px] uppercase font-bold text-slate-400">
                       Custo Insumos ({activeFichaTab === 'delivery' ? 'Delivery' : activeFichaTab === 'express' ? 'Express' : 'Loja Padrão'})
@@ -990,10 +1082,31 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
 
                   <div className="p-3 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-800">
                     <div className="text-[10px] uppercase font-bold text-slate-400">
-                      {activeFichaTab === 'delivery' ? 'Embalagem Delivery' : 'Embalagem Salão / Padrão'}
+                      {activeFichaTab === 'delivery'
+                        ? 'Embalagem Delivery (Base)'
+                        : activeFichaTab === 'express'
+                        ? 'Embalagem Express (Base)'
+                        : 'Embalagem Salão (Base)'}
                     </div>
                     <div className="text-base font-extrabold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
                       R$ {activeMetrics.custoKitViagem.toFixed(2)}
+                    </div>
+                    <div className="text-[10px] text-slate-400 mt-0.5">
+                      {activeMetrics.custoKitViagem > 0
+                        ? 'Via Base de Custos na ficha'
+                        : 'Nenhuma embalagem incluída'}
+                    </div>
+                  </div>
+
+                  <div className="p-3 bg-slate-100/80 dark:bg-slate-800 rounded-xl border border-slate-300 dark:border-slate-700">
+                    <div className="text-[10px] uppercase font-bold text-slate-600 dark:text-slate-300">
+                      Custo Total (Insumos + Emb.)
+                    </div>
+                    <div className="text-base font-extrabold font-mono tabular-nums text-slate-900 dark:text-white mt-0.5">
+                      R$ {activeMetrics.custoTotalBase.toFixed(2)}
+                    </div>
+                    <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+                      Base p/ Markup {activeMetrics.markupAplicado.toFixed(2)}x
                     </div>
                   </div>
 
@@ -1241,7 +1354,16 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
                       <select
                         required
                         value={selectedItemId}
-                        onChange={(e) => setSelectedItemId(e.target.value)}
+                        onChange={(e) => {
+                          const nextId = e.target.value;
+                          setSelectedItemId(nextId);
+                          if (selectedSourceType === 'ingredient' && nextId) {
+                            const chosen = ingredients.find((i) => i.id === nextId);
+                            if (chosen) {
+                              setSelectedWeight(chosen.unit === 'un' ? 1 : 50);
+                            }
+                          }
+                        }}
                         className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500 cursor-pointer"
                       >
                         <option value="">-- Clique para selecionar --</option>
@@ -1254,7 +1376,7 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
                               )
                               .map((ing) => (
                                 <option key={ing.id} value={ing.id}>
-                                  {ing.name} (R$ {ing.costPerKg.toFixed(2)}/{ing.unit === 'g' ? 'kg' : ing.unit})
+                                  {ing.name} (R$ {ing.costPerKg.toFixed(2)}/{ing.unit === 'g' ? 'kg' : ing.unit}) — {ing.category}
                                 </option>
                               ))
                           : selectedSourceType === 'subrecipe'
@@ -1414,6 +1536,16 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
                                       Receita
                                     </span>
                                   )}
+                                  {!isProductRow &&
+                                    !resolved.sub &&
+                                    isPackagingIngredient(resolved.ing, item.ingredientName) && (
+                                      <span
+                                        className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-sky-100 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800/60"
+                                        title="Embalagem incluída via Base de Custos nesta ficha técnica"
+                                      >
+                                        Embalagem
+                                      </span>
+                                    )}
                                 </div>
                               </td>
 

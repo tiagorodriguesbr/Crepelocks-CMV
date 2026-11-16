@@ -1,5 +1,11 @@
-import React, { useState, useMemo } from 'react';
-import { SubRecipe, SubRecipeItem, Ingredient, Product } from '../data/initialData';
+import React, { useState, useMemo, useEffect } from 'react';
+import {
+  SubRecipe,
+  SubRecipeItem,
+  Ingredient,
+  Product,
+  RecipeItem,
+} from '../data/initialData';
 import {
   ChefHat,
   Search,
@@ -9,11 +15,9 @@ import {
   Check,
   X,
   Scale,
-  DollarSign,
   Wheat,
   Link as LinkIcon,
   Unlink,
-  Layers,
   ChevronRight,
   Filter,
   Globe,
@@ -27,16 +31,22 @@ import {
   resolveRecipeItemUnitCost,
   normalizeRecipeUnit,
   recalculateSubRecipeTotals,
+  doesRecipeItemMatchSubRecipe,
+  applyItemLinkToProduct,
+  applyItemUnlinkFromProduct,
+  DEFAULT_CATEGORIES,
 } from '../services/storage';
 
 interface SubRecipesViewProps {
   subRecipes: SubRecipe[];
   ingredients: Ingredient[];
   products: Product[];
+  categories?: string[];
   onUpdateSubRecipe: (subRecipe: SubRecipe) => void;
   onAddSubRecipe: (subRecipe: SubRecipe) => void;
   onDeleteSubRecipe: (id: string) => void;
   onUpdateProduct?: (product: Product) => void;
+  onBatchUpdateProducts?: (products: Product[]) => void;
   canEdit: boolean;
 }
 
@@ -44,10 +54,12 @@ export const SubRecipesView: React.FC<SubRecipesViewProps> = ({
   subRecipes,
   ingredients,
   products,
+  categories: storeCategories,
   onUpdateSubRecipe,
   onAddSubRecipe,
   onDeleteSubRecipe,
   onUpdateProduct,
+  onBatchUpdateProducts,
   canEdit,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
@@ -65,9 +77,13 @@ export const SubRecipesView: React.FC<SubRecipesViewProps> = ({
 
   // Modal / tab for linking management
   const [isLinkingModalOpen, setIsLinkingModalOpen] = useState(false);
+  const [openedLinkingFromTable, setOpenedLinkingFromTable] = useState(false);
   const [targetFicha, setTargetFicha] = useState<'all' | 'delivery' | 'loja' | 'express'>('all');
   const [productSearchTerm, setProductSearchTerm] = useState('');
-  const [linkingGrams, setLinkingGrams] = useState<number>(50);
+  const [productCategoryFilter, setProductCategoryFilter] = useState<string>('todos');
+  const [linkStatusFilter, setLinkStatusFilter] = useState<'all' | 'linked' | 'unlinked'>('all');
+  const [selectedProductIds, setSelectedProductIds] = useState<Set<string>>(new Set());
+  const [linkingGramsInput, setLinkingGramsInput] = useState<string>('50');
 
   // Add item to sub-recipe form (from Base de Custos)
   const [isAddingItem, setIsAddingItem] = useState(false);
@@ -97,6 +113,15 @@ export const SubRecipesView: React.FC<SubRecipesViewProps> = ({
     cancelLabel?: string;
     onConfirm: () => void;
   } | null>(null);
+
+  // Mantém a receita aberta sincronizada com atualizações salvas
+  useEffect(() => {
+    if (!selectedSubRecipe || hasUnsavedSubChanges) return;
+    const fresh = subRecipes.find((sr) => sr.id === selectedSubRecipe.id);
+    if (fresh && fresh !== selectedSubRecipe) {
+      setSelectedSubRecipe(fresh);
+    }
+  }, [subRecipes, selectedSubRecipe, hasUnsavedSubChanges]);
 
   const categories = useMemo(() => {
     const set = new Set(subRecipes.map((sr) => sr.category || 'Geral'));
@@ -529,47 +554,253 @@ export const SubRecipesView: React.FC<SubRecipesViewProps> = ({
     });
   };
 
-  // Products linked to this sub-recipe
+  const linkingGrams = useMemo(() => {
+    const parsed = parseFloat(linkingGramsInput.replace(',', '.'));
+    return !isNaN(parsed) && parsed > 0 ? parsed : 0;
+  }, [linkingGramsInput]);
+
+  const effectiveLinkingGrams = linkingGrams > 0 ? linkingGrams : 1;
+
+  const productCategoryOptions = useMemo(() => {
+    const base =
+      storeCategories && storeCategories.length > 0 ? storeCategories : DEFAULT_CATEGORIES;
+    const list: string[] = [];
+    const seen = new Set<string>();
+    for (const c of base) {
+      const trimmed = (c || '').trim();
+      const lower = trimmed.toLowerCase();
+      if (!trimmed || seen.has(lower)) continue;
+      seen.add(lower);
+      list.push(trimmed);
+    }
+    for (const p of products) {
+      const trimmed = (p.classification || p.category || '').trim();
+      const lower = trimmed.toLowerCase();
+      if (!trimmed || seen.has(lower)) continue;
+      seen.add(lower);
+      list.push(trimmed);
+    }
+    return list;
+  }, [storeCategories, products]);
+
+  // Products linked to this sub-recipe (usa resolução unificada: ID, espelho, nome ou apelido como "massa Mega")
   const linkedProducts = useMemo(() => {
     if (!selectedSubRecipe) return [];
-    const nameNorm = selectedSubRecipe.name.toLowerCase().trim();
     return products.filter((p) =>
-      p.items.some((it) => it.ingredientName.toLowerCase().trim() === nameNorm)
+      p.items.some((it) =>
+        doesRecipeItemMatchSubRecipe(it, selectedSubRecipe, ingredients, subRecipes)
+      )
     );
-  }, [selectedSubRecipe, products]);
+  }, [selectedSubRecipe, products, ingredients, subRecipes]);
 
-  // Link or unlink this sub-recipe to a product with confirmation
-  const handleToggleProductLink = (product: Product, specificFicha?: 'all' | 'delivery' | 'loja' | 'express') => {
-    if (!selectedSubRecipe || !onUpdateProduct || !canEdit) return;
-    const nameNorm = selectedSubRecipe.name.toLowerCase().trim();
+  const modalFilteredProducts = useMemo(() => {
+    if (!selectedSubRecipe) return [];
+    const searchLower = productSearchTerm.trim().toLowerCase();
+    return products.filter((p) => {
+      const matchSearch =
+        !searchLower ||
+        p.name.toLowerCase().includes(searchLower) ||
+        (p.classification || p.category || '').toLowerCase().includes(searchLower);
+
+      const pCat = (p.classification || p.category || '').trim().toLowerCase();
+      const matchCat =
+        productCategoryFilter === 'todos' ||
+        pCat === productCategoryFilter.trim().toLowerCase();
+
+      if (!matchSearch || !matchCat) return false;
+
+      if (linkStatusFilter === 'all') return true;
+      const isLinkedInTarget = p.items.some((it) => {
+        if (!doesRecipeItemMatchSubRecipe(it, selectedSubRecipe, ingredients, subRecipes)) {
+          return false;
+        }
+        const itChan = it.channel || 'all';
+        return targetFicha === 'all' ? true : itChan === targetFicha || itChan === 'all';
+      });
+      return linkStatusFilter === 'linked' ? isLinkedInTarget : !isLinkedInTarget;
+    });
+  }, [
+    products,
+    selectedSubRecipe,
+    productSearchTerm,
+    productCategoryFilter,
+    linkStatusFilter,
+    targetFicha,
+    ingredients,
+    subRecipes,
+  ]);
+
+  const openLinkingModalFor = (sr: SubRecipe, fromTable: boolean) => {
+    // Detecta porção mais usada atualmente nos produtos vinculados para preencher o padrão
+    const weightCounts = new Map<number, number>();
+    for (const p of products) {
+      for (const it of p.items) {
+        if (doesRecipeItemMatchSubRecipe(it, sr, ingredients, subRecipes)) {
+          const w = Number(it.weight || 0);
+          if (w > 0) {
+            weightCounts.set(w, (weightCounts.get(w) || 0) + 1);
+          }
+        }
+      }
+    }
+    let defaultWeight = sr.unit === 'un' ? 1 : 50;
+    let bestCount = 0;
+    weightCounts.forEach((cnt, w) => {
+      if (cnt > bestCount) {
+        bestCount = cnt;
+        defaultWeight = w;
+      }
+    });
+
+    setSelectedSubRecipe(sr);
+    setOpenedLinkingFromTable(fromTable);
+    setLinkingGramsInput(String(defaultWeight));
+    setProductSearchTerm('');
+    setProductCategoryFilter('todos');
+    setLinkStatusFilter('all');
+    setSelectedProductIds(new Set());
+    setIsLinkingModalOpen(true);
+  };
+
+  const commitProductUpdates = (updatedList: Product[]) => {
+    if (updatedList.length === 0) return;
+    if (onBatchUpdateProducts) {
+      onBatchUpdateProducts(updatedList);
+    } else if (onUpdateProduct) {
+      updatedList.forEach((p) => onUpdateProduct(p));
+    }
+  };
+
+  const buildSubRecipeLinkItem = (sr: SubRecipe, qty: number, ficha: 'all' | 'delivery' | 'loja' | 'express'): RecipeItem => {
+    const cost = Number((sr.costPerUnit * qty).toFixed(2));
+    return {
+      ingredientId: sr.id,
+      ingredientName: sr.name,
+      weight: qty,
+      unit: normalizeRecipeUnit(sr.unit),
+      cost,
+      channel: ficha,
+      itemType: 'subrecipe',
+    };
+  };
+
+  // Link or unlink this sub-recipe to a product in 1 click
+  const handleToggleProductLink = (
+    product: Product,
+    specificFicha?: 'all' | 'delivery' | 'loja' | 'express'
+  ) => {
+    if (!selectedSubRecipe || !canEdit) return;
     const fichaToUse = specificFicha || targetFicha;
+    const matcher = (it: RecipeItem) =>
+      doesRecipeItemMatchSubRecipe(it, selectedSubRecipe, ingredients, subRecipes);
 
-    const existingIndex = product.items.findIndex((it) => {
-      const matchName =
-        (it.ingredientId && it.ingredientId === selectedSubRecipe.id) ||
-        it.ingredientName.toLowerCase().trim() === nameNorm;
-      if (!matchName) return false;
+    const isLinkedToTarget = product.items.some((it) => {
+      if (!matcher(it)) return false;
       const itChan = it.channel || 'all';
       return fichaToUse === 'all' ? true : itChan === fichaToUse || itChan === 'all';
     });
 
-    const isLinking = existingIndex < 0;
-
-    if (!isLinking) {
-      const nextItems = product.items.filter((_, idx) => idx !== existingIndex);
-      onUpdateProduct({ ...product, items: nextItems });
+    if (isLinkedToTarget) {
+      const { product: unlinked, changed } = applyItemUnlinkFromProduct(
+        product,
+        matcher,
+        fichaToUse
+      );
+      if (changed) commitProductUpdates([unlinked]);
     } else {
-      const cost = Number((selectedSubRecipe.costPerUnit * linkingGrams).toFixed(2));
-      const newItem = {
-        ingredientId: selectedSubRecipe.id,
-        ingredientName: selectedSubRecipe.name,
-        weight: linkingGrams,
-        unit: normalizeRecipeUnit(selectedSubRecipe.unit),
-        cost,
-        channel: fichaToUse,
-      };
-      onUpdateProduct({ ...product, items: [...product.items, newItem] });
+      const newItem = buildSubRecipeLinkItem(
+        selectedSubRecipe,
+        effectiveLinkingGrams,
+        fichaToUse
+      );
+      const linked = applyItemLinkToProduct(product, matcher, newItem, fichaToUse);
+      commitProductUpdates([linked]);
     }
+  };
+
+  const handleUpdateSubLinkWeight = (product: Product) => {
+    if (!selectedSubRecipe || !canEdit) return;
+    const matcher = (it: RecipeItem) =>
+      doesRecipeItemMatchSubRecipe(it, selectedSubRecipe, ingredients, subRecipes);
+    const newItem = buildSubRecipeLinkItem(
+      selectedSubRecipe,
+      effectiveLinkingGrams,
+      targetFicha
+    );
+    const updated = applyItemLinkToProduct(product, matcher, newItem, targetFicha);
+    commitProductUpdates([updated]);
+  };
+
+  const handleBatchLink = (scope: 'all' | 'filtered' | 'selected') => {
+    if (!selectedSubRecipe || !canEdit) return;
+    const targetProducts =
+      scope === 'all'
+        ? products
+        : scope === 'filtered'
+        ? modalFilteredProducts
+        : products.filter((p) => selectedProductIds.has(p.id));
+    if (targetProducts.length === 0) return;
+
+    const matcher = (it: RecipeItem) =>
+      doesRecipeItemMatchSubRecipe(it, selectedSubRecipe, ingredients, subRecipes);
+    const newItem = buildSubRecipeLinkItem(
+      selectedSubRecipe,
+      effectiveLinkingGrams,
+      targetFicha
+    );
+
+    const updatedProducts = targetProducts.map((p) =>
+      applyItemLinkToProduct(p, matcher, newItem, targetFicha)
+    );
+    commitProductUpdates(updatedProducts);
+  };
+
+  const handleBatchUnlink = (scope: 'all' | 'filtered' | 'selected') => {
+    if (!selectedSubRecipe || !canEdit) return;
+    const targetProducts =
+      scope === 'all'
+        ? products
+        : scope === 'filtered'
+        ? modalFilteredProducts
+        : products.filter((p) => selectedProductIds.has(p.id));
+    if (targetProducts.length === 0) return;
+
+    const matcher = (it: RecipeItem) =>
+      doesRecipeItemMatchSubRecipe(it, selectedSubRecipe, ingredients, subRecipes);
+
+    const changedProducts: Product[] = [];
+    for (const p of targetProducts) {
+      const res = applyItemUnlinkFromProduct(p, matcher, targetFicha);
+      if (res.changed) changedProducts.push(res.product);
+    }
+    if (changedProducts.length > 0) {
+      commitProductUpdates(changedProducts);
+    }
+  };
+
+  const toggleProductSelection = (productId: string) => {
+    setSelectedProductIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(productId)) next.delete(productId);
+      else next.add(productId);
+      return next;
+    });
+  };
+
+  const allVisibleSelected =
+    modalFilteredProducts.length > 0 &&
+    modalFilteredProducts.every((p) => selectedProductIds.has(p.id));
+
+  const handleToggleSelectAllVisible = () => {
+    setSelectedProductIds((prev) => {
+      const next = new Set(prev);
+      if (allVisibleSelected) {
+        modalFilteredProducts.forEach((p) => next.delete(p.id));
+      } else {
+        modalFilteredProducts.forEach((p) => next.add(p.id));
+      }
+      return next;
+    });
   };
 
   const handleCreateNewSubRecipe = (e: React.FormEvent) => {
@@ -735,8 +966,8 @@ export const SubRecipesView: React.FC<SubRecipesViewProps> = ({
                   const costPerKg =
                     sr.unit === 'g' || sr.unit === 'ml' ? sr.costPerUnit * 1000 : sr.costPerUnit;
                   const linkedCount = products.filter((p) =>
-                    p.items.some(
-                      (it) => it.ingredientName.toLowerCase().trim() === sr.name.toLowerCase().trim()
+                    p.items.some((it) =>
+                      doesRecipeItemMatchSubRecipe(it, sr, ingredients, subRecipes)
                     )
                   ).length;
 
@@ -801,17 +1032,24 @@ export const SubRecipesView: React.FC<SubRecipesViewProps> = ({
                         </div>
                       </td>
 
-                      {/* Produtos Vinculados */}
+                      {/* Produtos Vinculados (1 clique para abrir vinculação) */}
                       <td className="py-4 px-4 text-center">
-                        <span
-                          className={`inline-block px-2.5 py-0.5 rounded-md font-mono font-bold text-xs border ${
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openLinkingModalFor(sr, true);
+                          }}
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-mono font-bold text-xs border transition cursor-pointer ${
                             linkedCount > 0
-                              ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-900/50'
-                              : 'bg-slate-100 dark:bg-slate-800 text-slate-500 border-slate-200 dark:border-slate-700'
+                              ? 'bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-950/70 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-900/50'
+                              : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
                           }`}
+                          title="Clique para vincular ou desvincular esta receita em produtos"
                         >
-                          {linkedCount} crepes
-                        </span>
+                          <LinkIcon className="w-3 h-3" />
+                          <span>{linkedCount} produtos</span>
+                        </button>
                       </td>
 
                       {/* Ação Composição */}
@@ -892,7 +1130,8 @@ export const SubRecipesView: React.FC<SubRecipesViewProps> = ({
 
               <div className="flex items-center gap-2 shrink-0">
                 <button
-                  onClick={() => setIsLinkingModalOpen(true)}
+                  type="button"
+                  onClick={() => openLinkingModalFor(selectedSubRecipe, false)}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/20 border border-emerald-300 dark:border-emerald-800 transition cursor-pointer"
                   title="Definir em quais produtos e crepes esta receita está vinculada"
                 >
@@ -1383,257 +1622,493 @@ export const SubRecipesView: React.FC<SubRecipesViewProps> = ({
       )}
 
       {/* Modal: Vincular Receita a Produtos / Crepes */}
-      {isLinkingModalOpen && selectedSubRecipe && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-2xl w-full p-6 shadow-2xl flex flex-col max-h-[85vh]">
-            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
-              <div>
-                <div className="flex items-center gap-2">
-                  <LinkIcon className="w-5 h-5 text-emerald-500" />
-                  <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                    Vincular "{selectedSubRecipe.name}" aos Produtos
-                  </h3>
+      {isLinkingModalOpen && selectedSubRecipe && (() => {
+        const linkedInTargetCount = products.filter((p) =>
+          p.items.some((it) => {
+            if (!doesRecipeItemMatchSubRecipe(it, selectedSubRecipe, ingredients, subRecipes)) {
+              return false;
+            }
+            const itChan = it.channel || 'all';
+            return targetFicha === 'all' ? true : itChan === targetFicha || itChan === 'all';
+          })
+        ).length;
+
+        const hasActiveFilter =
+          productCategoryFilter !== 'todos' ||
+          productSearchTerm.trim() !== '' ||
+          linkStatusFilter !== 'all';
+
+        const closeLinkingModal = () => {
+          setIsLinkingModalOpen(false);
+          if (openedLinkingFromTable) {
+            setSelectedSubRecipe(null);
+            setOpenedLinkingFromTable(false);
+          }
+        };
+
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-3xl w-full p-6 shadow-2xl flex flex-col max-h-[90vh]">
+              {/* Header */}
+              <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3 shrink-0">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <LinkIcon className="w-5 h-5 text-emerald-500 shrink-0" />
+                    <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                      Vincular "{selectedSubRecipe.name}" aos Produtos
+                    </h3>
+                    <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300">
+                      {linkedProducts.length} / {products.length} vinculados
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Vincule ou desvincule em 1 clique por todos os produtos, por categoria ou marcando os produtos desejados.
+                  </p>
                 </div>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Selecione exatamente em quais crepes esta receita será usada. O custo proporcional será computado automaticamente na ficha técnica.
-                </p>
-              </div>
-              <button
-                onClick={() => setIsLinkingModalOpen(false)}
-                className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* Ficha Técnica Selector */}
-            <div className="bg-slate-50 dark:bg-slate-800/80 p-3 rounded-xl border border-slate-200 dark:border-slate-700 my-3 space-y-2">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-xs">
-                <span className="font-bold text-slate-800 dark:text-slate-200">
-                  Ficha Técnica de Destino:
-                </span>
-                <span className="text-[11px] text-slate-500">
-                  {targetFicha === 'all' && 'Vincula nas 3 fichas técnicas (Geral)'}
-                  {targetFicha === 'delivery' && 'Apenas na Ficha Técnica Delivery'}
-                  {targetFicha === 'loja' && 'Apenas na Ficha Técnica Loja Padrão'}
-                  {targetFicha === 'express' && 'Apenas na Ficha Técnica Express'}
-                </span>
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 <button
                   type="button"
-                  onClick={() => setTargetFicha('all')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 border transition cursor-pointer ${
-                    targetFicha === 'all'
-                      ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 border-transparent shadow-xs'
-                      : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:border-slate-400'
-                  }`}
+                  onClick={closeLinkingModal}
+                  className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg cursor-pointer"
                 >
-                  <Globe className="w-3.5 h-3.5 text-emerald-500" />
-                  <span>Todas Fichas</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTargetFicha('delivery')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 border transition cursor-pointer ${
-                    targetFicha === 'delivery'
-                      ? 'bg-red-600 text-white border-transparent shadow-xs'
-                      : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:border-red-400'
-                  }`}
-                >
-                  <Truck className="w-3.5 h-3.5 text-red-400" />
-                  <span>Delivery</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTargetFicha('loja')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 border transition cursor-pointer ${
-                    targetFicha === 'loja'
-                      ? 'bg-emerald-600 text-white border-transparent shadow-xs'
-                      : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:border-emerald-400'
-                  }`}
-                >
-                  <Store className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>Loja Padrão</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTargetFicha('express')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 border transition cursor-pointer ${
-                    targetFicha === 'express'
-                      ? 'bg-amber-500 text-slate-950 border-transparent shadow-xs'
-                      : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:border-amber-400'
-                  }`}
-                >
-                  <Zap className="w-3.5 h-3.5 text-amber-500" />
-                  <span>Express</span>
+                  <X className="w-5 h-5" />
                 </button>
               </div>
-            </div>
 
-            {/* Config grams per product */}
-            <div className="p-3 bg-slate-50 dark:bg-slate-800/60 rounded-xl mb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-              <div>
-                <span className="font-bold text-slate-800 dark:text-slate-200">
-                  Porção Padrão ao Vincular:
-                </span>
-                <span className="text-slate-500 ml-1.5">
-                  (Custo unitário: R$ {selectedSubRecipe.costPerUnit.toFixed(4)}/{selectedSubRecipe.unit})
-                </span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <input
-                  type="number"
-                  step="1"
-                  value={linkingGrams}
-                  onChange={(e) => setLinkingGrams(parseFloat(e.target.value) || 1)}
-                  className="w-20 px-2 py-1 text-center font-mono font-bold bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg"
-                />
-                <span className="font-mono text-slate-500">{selectedSubRecipe.unit}</span>
-                <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400 ml-2">
-                  = R$ {(selectedSubRecipe.costPerUnit * linkingGrams).toFixed(2)}
-                </span>
-              </div>
-            </div>
-
-            {/* Search Products */}
-            <div className="relative mb-3">
-              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                placeholder="Filtrar por nome do crepe ou categoria..."
-                value={productSearchTerm}
-                onChange={(e) => setProductSearchTerm(e.target.value)}
-                className="w-full pl-9 pr-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
-              />
-            </div>
-
-            {/* List of Products */}
-            <div className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl">
-              {products
-                .filter(
-                  (p) =>
-                    p.name.toLowerCase().includes(productSearchTerm.toLowerCase()) ||
-                    p.category.toLowerCase().includes(productSearchTerm.toLowerCase())
-                )
-                .map((prod) => {
-                  const nameNorm = selectedSubRecipe.name.toLowerCase().trim();
-                  const linkedItems = prod.items.filter(
-                    (it) =>
-                      (it.ingredientId && it.ingredientId === selectedSubRecipe.id) ||
-                      it.ingredientName.toLowerCase().trim() === nameNorm
-                  );
-
-                  const targetItem = linkedItems.find((it) => {
-                    const itChan = it.channel || 'all';
-                    return targetFicha === 'all' ? true : itChan === targetFicha || itChan === 'all';
-                  });
-                  const isLinkedToTarget = !!targetItem;
-
-                  return (
-                    <div
-                      key={prod.id}
-                      className={`p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 transition ${
-                        isLinkedToTarget
-                          ? 'bg-emerald-50/50 dark:bg-emerald-950/20'
-                          : linkedItems.length > 0
-                          ? 'bg-amber-50/30 dark:bg-amber-950/15'
-                          : 'hover:bg-slate-50 dark:hover:bg-slate-800/30'
+              {/* Config & Filters Toolbar */}
+              <div className="py-3 space-y-3 border-b border-slate-200 dark:border-slate-800 shrink-0">
+                {/* Ficha Técnica Selector */}
+                <div className="bg-slate-50 dark:bg-slate-800/80 p-3 rounded-xl border border-slate-200 dark:border-slate-700 space-y-2">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-xs">
+                    <span className="font-bold text-slate-800 dark:text-slate-200">
+                      Ficha Técnica de Destino:
+                    </span>
+                    <span className="text-[11px] text-slate-500">
+                      {targetFicha === 'all' && 'Vincula nas 3 fichas técnicas (Geral)'}
+                      {targetFicha === 'delivery' && 'Apenas na Ficha Técnica Delivery'}
+                      {targetFicha === 'loja' && 'Apenas na Ficha Técnica Loja Padrão'}
+                      {targetFicha === 'express' && 'Apenas na Ficha Técnica Express'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setTargetFicha('all')}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 border transition cursor-pointer ${
+                        targetFicha === 'all'
+                          ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 border-transparent shadow-xs'
+                          : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:border-slate-400'
                       }`}
                     >
-                      <div>
-                        <div className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
-                          <span>{prod.name}</span>
-                          <span className="text-[10px] font-semibold text-slate-400 uppercase">
-                            ({prod.category})
-                          </span>
-                        </div>
+                      <Globe className="w-3.5 h-3.5 text-emerald-500" />
+                      <span>Todas Fichas</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTargetFicha('delivery')}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 border transition cursor-pointer ${
+                        targetFicha === 'delivery'
+                          ? 'bg-red-600 text-white border-transparent shadow-xs'
+                          : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:border-red-400'
+                      }`}
+                    >
+                      <Truck className="w-3.5 h-3.5 text-red-400" />
+                      <span>Delivery</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTargetFicha('loja')}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 border transition cursor-pointer ${
+                        targetFicha === 'loja'
+                          ? 'bg-emerald-600 text-white border-transparent shadow-xs'
+                          : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:border-emerald-400'
+                      }`}
+                    >
+                      <Store className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>Loja Padrão</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTargetFicha('express')}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 border transition cursor-pointer ${
+                        targetFicha === 'express'
+                          ? 'bg-amber-500 text-slate-950 border-transparent shadow-xs'
+                          : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:border-amber-400'
+                      }`}
+                    >
+                      <Zap className="w-3.5 h-3.5 text-amber-500" />
+                      <span>Express</span>
+                    </button>
+                  </div>
+                </div>
 
-                        {linkedItems.length > 0 ? (
-                          <div className="flex flex-wrap items-center gap-1.5 mt-1">
-                            {linkedItems.map((it, itIdx) => {
-                              const itChan = it.channel || 'all';
-                              const label =
-                                itChan === 'delivery'
-                                  ? '🛵 Delivery'
-                                  : itChan === 'loja'
-                                  ? '🏪 Loja'
-                                  : itChan === 'express'
-                                  ? '⚡ Express'
-                                  : '🌐 Todas';
-                              return (
-                                <span
-                                  key={itIdx}
-                                  className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300"
-                                >
-                                  {label}: {it.weight}{it.unit} (R$ {it.cost.toFixed(2)})
-                                </span>
-                              );
-                            })}
-                          </div>
-                        ) : (
-                          <div className="text-[11px] text-slate-400 mt-0.5">
-                            Não vinculado
-                          </div>
-                        )}
-                      </div>
+                {/* Config grams + Global 1-click actions */}
+                <div className="p-3 bg-slate-50 dark:bg-slate-800/60 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs border border-slate-200 dark:border-slate-700/70">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-bold text-slate-800 dark:text-slate-200">
+                      Porção Padrão:
+                    </span>
+                    <input
+                      type="number"
+                      step={selectedSubRecipe.unit === 'un' ? '1' : '5'}
+                      min="0.1"
+                      value={linkingGramsInput}
+                      onChange={(e) => setLinkingGramsInput(e.target.value)}
+                      className="w-20 px-2 py-1 text-center font-mono font-bold bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                    />
+                    <span className="font-mono text-slate-500">{selectedSubRecipe.unit}</span>
+                    <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                      = R$ {(selectedSubRecipe.costPerUnit * effectiveLinkingGrams).toFixed(2)}
+                    </span>
+                  </div>
 
+                  {canEdit && (
+                    <div className="flex flex-wrap items-center gap-2">
                       <button
-                        onClick={() => handleToggleProductLink(prod)}
-                        className={`px-3 py-1 text-xs font-bold rounded-lg border transition cursor-pointer flex items-center gap-1.5 shrink-0 ${
-                          isLinkedToTarget
-                            ? 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-300 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800'
-                            : 'bg-emerald-600 hover:bg-emerald-500 text-white border-transparent shadow-xs'
-                        }`}
+                        type="button"
+                        onClick={() => handleBatchLink('all')}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white transition shadow-xs cursor-pointer"
+                        title={`Vincula ${effectiveLinkingGrams}${selectedSubRecipe.unit} em todos os ${products.length} produtos em 1 clique`}
                       >
-                        {isLinkedToTarget ? (
-                          <>
-                            <Unlink className="w-3.5 h-3.5" />
-                            <span>
-                              Desvincular (
-                              {targetFicha === 'all'
-                                ? 'Todas'
-                                : targetFicha === 'delivery'
-                                ? 'Delivery'
-                                : targetFicha === 'loja'
-                                ? 'Loja'
-                                : 'Express'}
-                              )
-                            </span>
-                          </>
-                        ) : (
-                          <>
-                            <LinkIcon className="w-3.5 h-3.5" />
-                            <span>
-                              + Vincular (
-                              {targetFicha === 'all'
-                                ? 'Todas Fichas'
-                                : targetFicha === 'delivery'
-                                ? 'Delivery'
-                                : targetFicha === 'loja'
-                                ? 'Loja'
-                                : 'Express'}
-                              )
-                            </span>
-                          </>
-                        )}
+                        <LinkIcon className="w-3.5 h-3.5" />
+                        <span>Vincular em Todos ({products.length})</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={linkedInTargetCount === 0}
+                        onClick={() => handleBatchUnlink('all')}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg bg-rose-50 hover:bg-rose-100 disabled:opacity-40 disabled:cursor-not-allowed text-rose-700 border border-rose-300 dark:bg-rose-950/40 dark:hover:bg-rose-950/70 dark:text-rose-300 dark:border-rose-800 transition cursor-pointer"
+                        title="Desvincula esta receita de todos os produtos na ficha selecionada em 1 clique"
+                      >
+                        <Unlink className="w-3.5 h-3.5" />
+                        <span>Desvincular de Todos ({linkedInTargetCount})</span>
                       </button>
                     </div>
-                  );
-                })}
-            </div>
+                  )}
+                </div>
 
-            <div className="flex justify-end pt-3 mt-3 border-t border-slate-200 dark:border-slate-800">
-              <button
-                onClick={() => setIsLinkingModalOpen(false)}
-                className="px-5 py-2 text-xs font-bold bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 rounded-xl cursor-pointer"
-              >
-                Concluir
-              </button>
+                {/* Search + Category Filter + Status Filter */}
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                  <div className="relative sm:col-span-5">
+                    <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                    <input
+                      type="text"
+                      placeholder="Buscar por nome do produto..."
+                      value={productSearchTerm}
+                      onChange={(e) => setProductSearchTerm(e.target.value)}
+                      className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                    />
+                  </div>
+
+                  <div className="sm:col-span-4">
+                    <select
+                      value={productCategoryFilter}
+                      onChange={(e) => setProductCategoryFilter(e.target.value)}
+                      className="w-full px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-700 dark:text-slate-300 cursor-pointer focus:outline-none focus:border-emerald-500"
+                    >
+                      <option value="todos">Todas as Categorias ({products.length})</option>
+                      {productCategoryOptions.map((cat) => {
+                        const count = products.filter(
+                          (p) =>
+                            (p.classification || p.category || '').trim().toLowerCase() ===
+                            cat.toLowerCase()
+                        ).length;
+                        return (
+                          <option key={cat} value={cat}>
+                            {cat} ({count})
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </div>
+
+                  <div className="sm:col-span-3 flex rounded-lg border border-slate-200 dark:border-slate-700 overflow-hidden text-[11px] font-bold">
+                    <button
+                      type="button"
+                      onClick={() => setLinkStatusFilter('all')}
+                      className={`flex-1 py-1.5 px-2 transition cursor-pointer ${
+                        linkStatusFilter === 'all'
+                          ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
+                          : 'bg-slate-50 dark:bg-slate-800 text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+                      }`}
+                    >
+                      Todos
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setLinkStatusFilter('linked')}
+                      className={`flex-1 py-1.5 px-2 border-x border-slate-200 dark:border-slate-700 transition cursor-pointer ${
+                        linkStatusFilter === 'linked'
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-slate-50 dark:bg-slate-800 text-slate-500 hover:text-emerald-600'
+                      }`}
+                    >
+                      Vinculados
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setLinkStatusFilter('unlinked')}
+                      className={`flex-1 py-1.5 px-2 transition cursor-pointer ${
+                        linkStatusFilter === 'unlinked'
+                          ? 'bg-amber-500 text-slate-950'
+                          : 'bg-slate-50 dark:bg-slate-800 text-slate-500 hover:text-amber-600'
+                      }`}
+                    >
+                      Sem
+                    </button>
+                  </div>
+                </div>
+
+                {/* Batch Action Bar for Selected Products & Filtered Categories */}
+                {canEdit && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 dark:bg-slate-800/50 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700/60">
+                    <div className="flex flex-wrap items-center gap-3 text-xs">
+                      <label className="inline-flex items-center gap-2 font-semibold text-slate-700 dark:text-slate-300 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={allVisibleSelected}
+                          onChange={handleToggleSelectAllVisible}
+                          className="w-4 h-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
+                        />
+                        <span>Selecionar visíveis ({modalFilteredProducts.length})</span>
+                      </label>
+
+                      {selectedProductIds.size > 0 && (
+                        <div className="flex items-center gap-1.5">
+                          <span className="px-2 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-bold text-[11px]">
+                            {selectedProductIds.size} selecionado(s)
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedProductIds(new Set())}
+                            className="text-[11px] font-semibold text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 underline cursor-pointer"
+                          >
+                            Limpar
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {selectedProductIds.size > 0 && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => handleBatchLink('selected')}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white transition cursor-pointer shadow-xs"
+                          >
+                            <LinkIcon className="w-3 h-3" />
+                            <span>Vincular Selecionados ({selectedProductIds.size})</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleBatchUnlink('selected')}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold rounded-lg bg-rose-600 hover:bg-rose-500 text-white transition cursor-pointer shadow-xs"
+                          >
+                            <Unlink className="w-3 h-3" />
+                            <span>Desvincular Selecionados ({selectedProductIds.size})</span>
+                          </button>
+                        </>
+                      )}
+
+                      {hasActiveFilter && modalFilteredProducts.length > 0 && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => handleBatchLink('filtered')}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white transition cursor-pointer shadow-xs"
+                          >
+                            <Zap className="w-3 h-3" />
+                            <span>Vincular Filtrados ({modalFilteredProducts.length})</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleBatchUnlink('filtered')}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold rounded-lg bg-slate-200 hover:bg-rose-100 text-slate-700 hover:text-rose-700 dark:bg-slate-700 dark:text-slate-200 dark:hover:bg-rose-950/50 dark:hover:text-rose-300 transition cursor-pointer"
+                          >
+                            <Unlink className="w-3 h-3" />
+                            <span>Desvincular Filtrados</span>
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* List of Products */}
+              <div className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl mt-3">
+                {modalFilteredProducts.length === 0 ? (
+                  <div className="py-12 text-center text-xs text-slate-400">
+                    Nenhum produto encontrado com os filtros selecionados.
+                  </div>
+                ) : (
+                  modalFilteredProducts.map((prod) => {
+                    const linkedItems = prod.items.filter((it) =>
+                      doesRecipeItemMatchSubRecipe(
+                        it,
+                        selectedSubRecipe,
+                        ingredients,
+                        subRecipes
+                      )
+                    );
+
+                    const targetItem = linkedItems.find((it) => {
+                      const itChan = it.channel || 'all';
+                      return targetFicha === 'all'
+                        ? true
+                        : itChan === targetFicha || itChan === 'all';
+                    });
+                    const isLinkedToTarget = !!targetItem;
+                    const isSelected = selectedProductIds.has(prod.id);
+
+                    return (
+                      <div
+                        key={prod.id}
+                        className={`p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 transition ${
+                          isSelected
+                            ? 'bg-indigo-50/70 dark:bg-indigo-950/25'
+                            : isLinkedToTarget
+                            ? 'bg-emerald-50/50 dark:bg-emerald-950/20'
+                            : linkedItems.length > 0
+                            ? 'bg-amber-50/30 dark:bg-amber-950/15'
+                            : 'hover:bg-slate-50 dark:hover:bg-slate-800/30'
+                        }`}
+                      >
+                        <div className="flex items-start gap-2.5 min-w-0">
+                          {canEdit && (
+                            <input
+                              type="checkbox"
+                              checked={isSelected}
+                              onChange={() => toggleProductSelection(prod.id)}
+                              className="mt-0.5 w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer shrink-0"
+                            />
+                          )}
+                          <div
+                            onClick={() => canEdit && toggleProductSelection(prod.id)}
+                            className={`min-w-0 ${canEdit ? 'cursor-pointer' : ''}`}
+                          >
+                            <div className="text-xs font-bold text-slate-900 dark:text-slate-100 flex flex-wrap items-center gap-1.5">
+                              <span>{prod.name}</span>
+                              <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 uppercase">
+                                {prod.classification || prod.category}
+                              </span>
+                            </div>
+
+                            {linkedItems.length > 0 ? (
+                              <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                                {linkedItems.map((it, itIdx) => {
+                                  const itChan = it.channel || 'all';
+                                  const label =
+                                    itChan === 'delivery'
+                                      ? '🛵 Delivery'
+                                      : itChan === 'loja'
+                                      ? '🏪 Loja'
+                                      : itChan === 'express'
+                                      ? '⚡ Express'
+                                      : '🌐 Todas';
+                                  return (
+                                    <span
+                                      key={itIdx}
+                                      className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300"
+                                    >
+                                      {label}: {it.weight}
+                                      {it.unit} (R$ {it.cost.toFixed(2)})
+                                      {it.ingredientName.toLowerCase().trim() !==
+                                        selectedSubRecipe.name.toLowerCase().trim() && (
+                                        <span className="opacity-70 ml-1">
+                                          [{it.ingredientName}]
+                                        </span>
+                                      )}
+                                    </span>
+                                  );
+                                })}
+
+                                {canEdit &&
+                                  isLinkedToTarget &&
+                                  targetItem &&
+                                  targetItem.weight !== effectiveLinkingGrams && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleUpdateSubLinkWeight(prod);
+                                      }}
+                                      className="text-[10px] font-bold text-amber-600 dark:text-amber-400 underline ml-1 cursor-pointer"
+                                    >
+                                      Atualizar p/ {effectiveLinkingGrams}
+                                      {selectedSubRecipe.unit}
+                                    </button>
+                                  )}
+                              </div>
+                            ) : (
+                              <div className="text-[11px] text-slate-400 mt-0.5">
+                                Não vinculado
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        {canEdit && (
+                          <button
+                            type="button"
+                            onClick={() => handleToggleProductLink(prod)}
+                            className={`px-3 py-1.5 text-xs font-bold rounded-lg border transition cursor-pointer flex items-center gap-1.5 shrink-0 ${
+                              isLinkedToTarget
+                                ? 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-300 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800'
+                                : 'bg-emerald-600 hover:bg-emerald-500 text-white border-transparent shadow-xs'
+                            }`}
+                          >
+                            {isLinkedToTarget ? (
+                              <>
+                                <Unlink className="w-3.5 h-3.5" />
+                                <span>
+                                  Desvincular (
+                                  {targetFicha === 'all'
+                                    ? 'Todas'
+                                    : targetFicha === 'delivery'
+                                    ? 'Delivery'
+                                    : targetFicha === 'loja'
+                                    ? 'Loja'
+                                    : 'Express'}
+                                  )
+                                </span>
+                              </>
+                            ) : (
+                              <>
+                                <LinkIcon className="w-3.5 h-3.5" />
+                                <span>
+                                  + Vincular ({effectiveLinkingGrams}
+                                  {selectedSubRecipe.unit})
+                                </span>
+                              </>
+                            )}
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+
+              <div className="flex items-center justify-between pt-3 mt-3 border-t border-slate-200 dark:border-slate-800 shrink-0">
+                <span className="text-xs text-slate-500">
+                  Total vinculado nesta receita:{' '}
+                  <strong className="text-emerald-600 dark:text-emerald-400">
+                    {linkedProducts.length} produtos
+                  </strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={closeLinkingModal}
+                  className="px-5 py-2 text-xs font-bold bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 rounded-xl cursor-pointer"
+                >
+                  Concluir
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Modal: Criar Nova Sub-Receita */}
       {isCreatingNew && (

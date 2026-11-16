@@ -1595,6 +1595,15 @@ export const INITIAL_INGREDIENTS: Ingredient[] = [
     "costPerKg": 0.08,
     "cost": 0.08,
     "isSubRecipe": false
+  },
+  {
+    "id": "ing_raw_51",
+    "name": "Kit Viagem",
+    "category": "Embalagens Delivery",
+    "unit": "un",
+    "costPerKg": 0.81,
+    "cost": 0.81,
+    "isSubRecipe": false
   }
 ];
 

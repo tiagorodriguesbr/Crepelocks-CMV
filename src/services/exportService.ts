@@ -55,7 +55,7 @@ export function exportToExcel(
       'Categoria': p.category,
       'Produto': p.name,
       'Custo Insumos (R$)': m.custoInsumos,
-      'Kit Viagem Sacola+Lacre (R$)': m.custoKitViagem,
+      'Embalagem Delivery (R$)': m.custoKitViagem,
       'Markup Aplicado': `${m.markupAplicado}x`,
       'Sugestão de Preço (R$)': m.sugestaoPreco,
       'CMV Sugestão (%)': `${m.cmvSugestao}%`,
@@ -115,7 +115,7 @@ export function exportToExcel(
       'Lucro Desejado (%)': markupConfig.delivery.lucroDesejado,
       'Despesas Totais (%)': markupConfig.delivery.despesasTotais,
       'Markup Calculado': markupConfig.delivery.markup,
-      'Custo Kit Viagem (R$)': markupConfig.kitViagemCost,
+      'Embalagens': 'Via Base de Custos / Ficha Técnica',
     },
     {
       Canal: 'Loja Física Padrão',
@@ -126,7 +126,7 @@ export function exportToExcel(
       'Lucro Desejado (%)': markupConfig.store.lucroDesejado,
       'Despesas Totais (%)': markupConfig.store.despesasTotais,
       'Markup Calculado': markupConfig.store.markup,
-      'Custo Embalagem Loja (R$)': markupConfig.embalagemLojaCost,
+      'Embalagens': 'Via Base de Custos / Ficha Técnica',
     },
   ];
   const wsMarkup = XLSX.utils.json_to_sheet(markupSheetData);
@@ -172,7 +172,7 @@ export function exportToPDF(
     { name: 'Produto', x: 16 },
     { name: 'Classificação', x: 74 },
     { name: 'Custo Insumos', x: 114 },
-    { name: 'Kit Viagem', x: 140 },
+    { name: 'Embalagem', x: 140 },
     { name: 'Sug. Loja', x: 165 },
     { name: 'Preço Loja', x: 190 },
     { name: 'CMV Loja', x: 215 },
@@ -238,7 +238,7 @@ export function exportToPDF(
   doc.setTextColor(148, 163, 184);
   doc.setFontSize(7);
   doc.text(
-    '* Preços e CMVs calculados com base nas fórmulas oficiais Crepelocks: (Custo Insumos + Kit Viagem) * Markup.',
+    '* Preços e CMVs calculados com base nas fórmulas oficiais Crepelocks: (Custo Insumos + Embalagens da Ficha Técnica) * Markup.',
     14,
     195
   );
